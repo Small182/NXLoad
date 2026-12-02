@@ -552,8 +552,20 @@ static void hint_single_badge(const char *key, int x, int y, int height,
     }
     bool round = strlen(key) == 1 && strchr("ABXY", key[0]) != NULL;
     if (round) {
-        icon_circle(x + width / 2, y + height / 2, height / 2 - 1, 2, ink);
-        centered_text(app.small, key, x, y + (height - TTF_FontHeight(app.small)) / 2,
+        // Match the filled background of the rectangular controller badges.
+        const int cx = x + width / 2, cy = y + height / 2;
+        const int radius = height / 2 - 1;
+        SDL_SetRenderDrawColor(app.renderer, selected.r, selected.g, selected.b, selected.a);
+        for (int dy = -radius; dy <= radius; ++dy) {
+            int dx = radius;
+            while (dx > 0 && dx * dx + dy * dy > radius * radius) --dx;
+            SDL_RenderDrawLine(app.renderer, cx - dx, cy + dy, cx + dx, cy + dy);
+        }
+        icon_circle(cx, cy, radius, 2, ink);
+        // Center the letter optically, not just the font's line box.
+        int glyph_h = 0;
+        TTF_SizeUTF8(app.small, key, NULL, &glyph_h);
+        centered_text(app.small, key, x, y + (height - glyph_h) / 2 - 2,
                       width, ink);
         return;
     }
@@ -622,7 +634,7 @@ static void draw_control_hints(TTF_Font *font, const char *message,
         text(font, message, x, y, width, color);
         return;
     }
-    const int height = font == app.normal ? 28 : 23;
+    const int height = font == app.normal ? 30 : 28;
     const int item_gap = font == app.normal ? 17 : 13;
     const int label_gap = 6;
     const size_t count = field_count / 2;
@@ -662,9 +674,8 @@ static void draw_control_hints(TTF_Font *font, const char *message,
 }
 
 static void draw_help_footer(const char *message) {
-    rect(22, 654, 1236, 45, panel);
-    rect(22, 654, 1236, 1, selected);
-    draw_control_hints(app.small, message, 36, 665, 1208, gray, false);
+    // Keep the footer clean: badges sit directly on the screen, no extra panel.
+    draw_control_hints(app.small, message, 36, 662, 1208, gray, false);
 }
 
 static void update_header_status(uint64_t now, bool battery_service) {

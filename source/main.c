@@ -566,7 +566,7 @@ static void hint_arrow(int x, int y, int width, int height,
         const int samples = 4;
         const double cx = width * 0.5, cy = height * 0.5;
         const double shaft = height * 0.23, head = height * 0.16;
-        const double half_stroke2 = (height * 0.052) * (height * 0.052);
+        const double half_stroke2 = (height * 0.035) * (height * 0.035);
         int dx = !strcmp(name, "→") ? 1 : !strcmp(name, "←") ? -1 : 0;
         int dy = !strcmp(name, "↓") ? 1 : !strcmp(name, "↑") ? -1 : 0;
         if (!dx && !dy) {

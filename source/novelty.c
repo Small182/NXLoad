@@ -14,6 +14,10 @@
 #define NOVELTY_MAGIC "NXLNEW01"
 #define NOVELTY_BASE UINT64_C(4294967296)
 #define NOVELTY_MAX_RECORDS 131072
+// Keep the original baseline scale for existing catalog-added.bin files.
+// New positions beyond the old 8192-entry index are older than every
+// previously tracked baseline title; future arrivals get unique live orders.
+#define NOVELTY_BASELINE_WINDOW 8192u
 
 typedef struct {
     char magic[8];
@@ -165,8 +169,11 @@ void novelty_sync(NoveltyTracker *tracker,
                 bsearch(&wanted, tracker->records, previous_count,
                         sizeof(*tracker->records), compare_records))
                 continue;
+            const size_t position = i - 1;
             const uint64_t order = baseline ?
-                (uint64_t)(CATALOG_CAPACITY - (i - 1)) : ++tracker->next_order;
+                (position < NOVELTY_BASELINE_WINDOW ?
+                 (uint64_t)(NOVELTY_BASELINE_WINDOW - position) : 1) :
+                ++tracker->next_order;
             tracker->records[tracker->count++] = (NoveltyRecord){.key = key, .order = order};
         }
         if (tracker->count > previous_count)
@@ -194,8 +201,11 @@ uint64_t novelty_rank(const NoveltyTracker *tracker,
             // Untracked entries from a partial download still have a useful
             // ordering based on their position in that source's catalog.
             const Game *start = indexes[source].games;
-            if (game >= start && game < start + indexes[source].count)
-                value = CATALOG_CAPACITY - (uint64_t)(game - start);
+            if (game >= start && game < start + indexes[source].count) {
+                const size_t position = (size_t)(game - start);
+                value = position < NOVELTY_BASELINE_WINDOW ?
+                    (uint64_t)(NOVELTY_BASELINE_WINDOW - position) : 1;
+            }
         }
         if (value >= NOVELTY_BASE) {
             if (value < first_added) first_added = value;

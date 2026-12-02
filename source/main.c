@@ -513,13 +513,18 @@ static bool hint_key(const char *name) {
 static int hint_single_width(const char *name, int height) {
     if (!strcmp(name, "−") || !strcmp(name, "-")) return height - 4;
     if (!strcmp(name, "ZL") || !strcmp(name, "ZR")) return height + 10;
+    if ((strlen(name) == 1 && strchr("ABXY", name[0])) ||
+        !strcmp(name, "←") || !strcmp(name, "→") ||
+        !strcmp(name, "↑") || !strcmp(name, "↓"))
+        return height + 4;
     return height;
 }
 
 static int hint_badge_width(const char *key, int height) {
     if (!strcmp(key, "L / R") || !strcmp(key, "← / →") ||
         !strcmp(key, "↑ / ↓"))
-        return 2 * height + 11;
+        return hint_single_width(!strcmp(key, "L / R") ? "L" : "←", height) +
+               hint_single_width(!strcmp(key, "L / R") ? "R" : "→", height) + 11;
     return hint_single_width(key, height);
 }
 
@@ -621,13 +626,14 @@ static void hint_single_badge(const char *key, int x, int y, int height,
                  !strcmp(key, "↑") || !strcmp(key, "↓");
     bool round = (strlen(key) == 1 && strchr("ABXY", key[0]) != NULL) || arrow;
     if (round) {
-        SDL_Texture *circle = hint_round_texture(height, ink);
+        const int circle_y = y - (width - height) / 2;
+        SDL_Texture *circle = hint_round_texture(width, ink);
         if (circle) {
-            SDL_Rect dst = {x, y, height, height};
+            SDL_Rect dst = {x, circle_y, width, width};
             SDL_RenderCopy(app.renderer, circle, NULL, &dst);
         }
         if (arrow) {
-            hint_arrow(x, y, width, height, key, ink);
+            hint_arrow(x, circle_y, width, width, key, ink);
         } else {
             // SDL_ttf positions a glyph relative to the font ascent.
             // Use its actual ink bounds rather than the font's line height.
@@ -666,7 +672,7 @@ static void hint_badge(const char *key, int x, int y, int height, SDL_Color ink)
         const char *right = key[0] == 'L' ? "R" :
                             !strcmp(key, "← / →") ? "→" : "↓";
         hint_single_badge(left, x, y, height, ink);
-        int gap_x = x + height;
+        int gap_x = x + hint_single_width(left, height);
         SDL_SetRenderDrawColor(app.renderer, ink.r, ink.g, ink.b, ink.a);
         SDL_RenderDrawLine(app.renderer, gap_x + 3, y + height - 5,
                           gap_x + 8, y + 5);

@@ -570,7 +570,7 @@ static SDL_Texture *hint_round_texture(int diameter, SDL_Color ink) {
     if (!surface) return NULL;
     const int samples = 4;
     const int outer = (diameter / 2 - 1) * samples;
-    const int inner = outer - 2 * samples;
+    const int inner = outer - samples;
     const int outer2 = outer * outer, inner2 = inner * inner;
     const int center = diameter * samples / 2;
     for (int py = 0; py < diameter; ++py) {

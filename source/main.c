@@ -611,6 +611,12 @@ static void hint_single_badge(const char *key, int x, int y, int height,
         rect(x + 2, y + height / 2 - 2, width - 4, 4, ink);
         return;
     }
+    if (!strcmp(key, "+")) {
+        // Plus stays bold, but like Minus it has no surrounding badge.
+        rect(x + width / 2 - 6, y + height / 2 - 1, 13, 3, ink);
+        rect(x + width / 2 - 1, y + height / 2 - 6, 3, 13, ink);
+        return;
+    }
     bool arrow = !strcmp(key, "←") || !strcmp(key, "→") ||
                  !strcmp(key, "↑") || !strcmp(key, "↓");
     bool round = (strlen(key) == 1 && strchr("ABXY", key[0]) != NULL) || arrow;

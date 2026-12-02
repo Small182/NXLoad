@@ -528,23 +528,87 @@ static int hint_badge_width(const char *key, int height) {
     return hint_single_width(key, height);
 }
 
+/* Thick, anti-aliased arrow strokes, cached as SDL textures. */
+static double hint_segment_dist2(double px, double py, double ax, double ay,
+                                 double bx, double by) {
+    double vx = bx - ax, vy = by - ay;
+    double t = ((px - ax) * vx + (py - ay) * vy) / (vx * vx + vy * vy);
+    if (t < 0.0) t = 0.0;
+    if (t > 1.0) t = 1.0;
+    double dx = px - (ax + t * vx), dy = py - (ay + t * vy);
+    return dx * dx + dy * dy;
+}
+
 static void hint_arrow(int x, int y, int width, int height,
                        const char *name, SDL_Color ink) {
-    const int cx = x + width / 2, cy = y + height / 2;
-    int dx = !strcmp(name, "→") ? 1 : !strcmp(name, "←") ? -1 : 0;
-    int dy = !strcmp(name, "↓") ? 1 : !strcmp(name, "↑") ? -1 : 0;
-    SDL_SetRenderDrawColor(app.renderer, ink.r, ink.g, ink.b, ink.a);
-    if (dx) {
-        SDL_RenderDrawLine(app.renderer, cx - 5 * dx, cy, cx + 5 * dx, cy);
-        SDL_RenderDrawLine(app.renderer, cx - 5 * dx, cy + 1, cx + 5 * dx, cy + 1);
-        SDL_RenderDrawLine(app.renderer, cx + 5 * dx, cy, cx, cy - 5);
-        SDL_RenderDrawLine(app.renderer, cx + 5 * dx, cy, cx, cy + 5);
-    } else if (dy) {
-        SDL_RenderDrawLine(app.renderer, cx, cy - 5 * dy, cx, cy + 5 * dy);
-        SDL_RenderDrawLine(app.renderer, cx + 1, cy - 5 * dy, cx + 1, cy + 5 * dy);
-        SDL_RenderDrawLine(app.renderer, cx, cy + 5 * dy, cx - 5, cy);
-        SDL_RenderDrawLine(app.renderer, cx, cy + 5 * dy, cx + 5, cy);
+    typedef struct {
+        SDL_Texture *texture;
+        int width, height;
+        char key[4];
+        SDL_Color ink;
+    } ArrowCache;
+    static ArrowCache cache[8];
+    static unsigned next_slot;
+
+    SDL_Texture *texture = NULL;
+    for (size_t i = 0; i < sizeof(cache) / sizeof(cache[0]); ++i) {
+        if (cache[i].texture && cache[i].width == width &&
+            cache[i].height == height && !strcmp(cache[i].key, name) &&
+            !memcmp(&cache[i].ink, &ink, sizeof(ink))) {
+            texture = cache[i].texture;
+            break;
+        }
     }
+    if (!texture) {
+        SDL_Surface *surface = SDL_CreateRGBSurfaceWithFormat(
+            0, width, height, 32, SDL_PIXELFORMAT_RGBA32);
+        if (!surface) return;
+        const int samples = 4;
+        const double cx = width * 0.5, cy = height * 0.5;
+        const double shaft = height * 0.23, head = height * 0.16;
+        const double half_stroke2 = (height * 0.052) * (height * 0.052);
+        int dx = !strcmp(name, "→") ? 1 : !strcmp(name, "←") ? -1 : 0;
+        int dy = !strcmp(name, "↓") ? 1 : !strcmp(name, "↑") ? -1 : 0;
+        if (!dx && !dy) {
+            SDL_FreeSurface(surface);
+            return;
+        }
+        double tip_x = cx + shaft * dx, tip_y = cy + shaft * dy;
+        double tail_x = cx - shaft * dx, tail_y = cy - shaft * dy;
+        double base_x = tip_x - head * dx, base_y = tip_y - head * dy;
+        for (int py = 0; py < height; ++py) {
+            Uint32 *row = (Uint32 *)((Uint8 *)surface->pixels + py * surface->pitch);
+            for (int px = 0; px < width; ++px) {
+                int covered = 0;
+                for (int sy = 0; sy < samples; ++sy) {
+                    double yy = py + (sy + 0.5) / samples;
+                    for (int sx = 0; sx < samples; ++sx) {
+                        double xx = px + (sx + 0.5) / samples;
+                        double d = hint_segment_dist2(xx, yy, tail_x, tail_y, tip_x, tip_y);
+                        double d1 = hint_segment_dist2(xx, yy, tip_x, tip_y,
+                                                       base_x - head * dy, base_y + head * dx);
+                        double d2 = hint_segment_dist2(xx, yy, tip_x, tip_y,
+                                                       base_x + head * dy, base_y - head * dx);
+                        if (d1 < d) d = d1;
+                        if (d2 < d) d = d2;
+                        if (d <= half_stroke2) ++covered;
+                    }
+                }
+                Uint8 alpha = (Uint8)(covered * 255 / (samples * samples));
+                row[px] = SDL_MapRGBA(surface->format, ink.r, ink.g, ink.b, alpha);
+            }
+        }
+        texture = SDL_CreateTextureFromSurface(app.renderer, surface);
+        SDL_FreeSurface(surface);
+        if (!texture) return;
+        SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
+        ArrowCache *entry = &cache[next_slot++ % (sizeof(cache) / sizeof(cache[0]))];
+        if (entry->texture) SDL_DestroyTexture(entry->texture);
+        *entry = (ArrowCache){.texture = texture, .width = width, .height = height, .ink = ink};
+        snprintf(entry->key, sizeof(entry->key), "%s", name);
+    }
+    SDL_Rect dst = {x, y, width, height};
+    SDL_RenderCopy(app.renderer, texture, NULL, &dst);
 }
 
 /* Small controller badges are rasterized once with 4x4 subpixel coverage.

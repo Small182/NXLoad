@@ -542,6 +542,67 @@ static void hint_arrow(int x, int y, int width, int height,
     }
 }
 
+/* Small controller badges are rasterized once with 4x4 subpixel coverage.
+ * This keeps circular borders smooth without drawing thousands of points
+ * every frame or requiring renderer target textures. */
+static SDL_Texture *hint_round_texture(int diameter, SDL_Color ink) {
+    typedef struct {
+        SDL_Texture *texture;
+        int diameter;
+        SDL_Color ink, fill;
+    } BadgeTexture;
+    static BadgeTexture cache[4];
+    static unsigned replace_index;
+    for (size_t i = 0; i < sizeof(cache) / sizeof(cache[0]); ++i) {
+        if (cache[i].texture && cache[i].diameter == diameter &&
+            !memcmp(&cache[i].ink, &ink, sizeof(ink)) &&
+            !memcmp(&cache[i].fill, &selected, sizeof(selected)))
+            return cache[i].texture;
+    }
+
+    SDL_Surface *surface = SDL_CreateRGBSurfaceWithFormat(0, diameter, diameter,
+                                                         32, SDL_PIXELFORMAT_RGBA32);
+    if (!surface) return NULL;
+    const int samples = 4;
+    const int outer = (diameter / 2 - 1) * samples;
+    const int inner = outer - 2 * samples;
+    const int outer2 = outer * outer, inner2 = inner * inner;
+    const int center = diameter * samples / 2;
+    for (int py = 0; py < diameter; ++py) {
+        Uint32 *row = (Uint32 *)((Uint8 *)surface->pixels + py * surface->pitch);
+        for (int px = 0; px < diameter; ++px) {
+            int edge = 0, middle = 0;
+            for (int sy = 0; sy < samples; ++sy) {
+                const int dy = (py * samples + sy) - center;
+                for (int sx = 0; sx < samples; ++sx) {
+                    const int dx = (px * samples + sx) - center;
+                    const int d2 = dx * dx + dy * dy;
+                    if (d2 <= inner2) ++middle;
+                    else if (d2 <= outer2) ++edge;
+                }
+            }
+            const int covered = edge + middle;
+            if (!covered) {
+                row[px] = SDL_MapRGBA(surface->format, 0, 0, 0, 0);
+                continue;
+            }
+            const Uint8 red = (Uint8)((edge * ink.r + middle * selected.r) / covered);
+            const Uint8 green = (Uint8)((edge * ink.g + middle * selected.g) / covered);
+            const Uint8 blue = (Uint8)((edge * ink.b + middle * selected.b) / covered);
+            const Uint8 alpha = (Uint8)(covered * 255 / (samples * samples));
+            row[px] = SDL_MapRGBA(surface->format, red, green, blue, alpha);
+        }
+    }
+    SDL_Texture *texture = SDL_CreateTextureFromSurface(app.renderer, surface);
+    SDL_FreeSurface(surface);
+    if (!texture) return NULL;
+    SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
+    BadgeTexture *entry = &cache[replace_index++ % (sizeof(cache) / sizeof(cache[0]))];
+    if (entry->texture) SDL_DestroyTexture(entry->texture);
+    *entry = (BadgeTexture){texture, diameter, ink, selected};
+    return texture;
+}
+
 static void hint_single_badge(const char *key, int x, int y, int height,
                               SDL_Color ink) {
     int width = hint_single_width(key, height);
@@ -554,24 +615,24 @@ static void hint_single_badge(const char *key, int x, int y, int height,
                  !strcmp(key, "↑") || !strcmp(key, "↓");
     bool round = (strlen(key) == 1 && strchr("ABXY", key[0]) != NULL) || arrow;
     if (round) {
-        // Match the filled background of the rectangular controller badges.
-        const int cx = x + width / 2, cy = y + height / 2;
-        const int radius = height / 2 - 1;
-        SDL_SetRenderDrawColor(app.renderer, selected.r, selected.g, selected.b, selected.a);
-        for (int dy = -radius; dy <= radius; ++dy) {
-            int dx = radius;
-            while (dx > 0 && dx * dx + dy * dy > radius * radius) --dx;
-            SDL_RenderDrawLine(app.renderer, cx - dx, cy + dy, cx + dx, cy + dy);
+        SDL_Texture *circle = hint_round_texture(height, ink);
+        if (circle) {
+            SDL_Rect dst = {x, y, height, height};
+            SDL_RenderCopy(app.renderer, circle, NULL, &dst);
         }
-        icon_circle(cx, cy, radius, 2, ink);
         if (arrow) {
             hint_arrow(x, y, width, height, key, ink);
         } else {
-            // Center the letter optically, not just the font's line box.
-            int glyph_h = 0;
-            TTF_SizeUTF8(app.small, key, NULL, &glyph_h);
-            centered_text(app.small, key, x, y + (height - glyph_h) / 2 - 2,
-                          width, ink);
+            // SDL_ttf positions a glyph relative to the font ascent.
+            // Use its actual ink bounds rather than the font's line height.
+            int min_y = 0, max_y = 0;
+            int glyph_y = y + (height - TTF_FontHeight(app.small)) / 2;
+            if (TTF_GlyphMetrics(app.small, (Uint16)key[0], NULL, NULL,
+                                 &min_y, &max_y, NULL) == 0) {
+                glyph_y = y + height / 2 + (min_y + max_y) / 2 -
+                          TTF_FontAscent(app.small);
+            }
+            centered_text(app.small, key, x, glyph_y, width, ink);
         }
         return;
     }

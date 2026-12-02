@@ -550,7 +550,9 @@ static void hint_single_badge(const char *key, int x, int y, int height,
         rect(x + 2, y + height / 2 - 2, width - 4, 4, ink);
         return;
     }
-    bool round = strlen(key) == 1 && strchr("ABXY", key[0]) != NULL;
+    bool arrow = !strcmp(key, "←") || !strcmp(key, "→") ||
+                 !strcmp(key, "↑") || !strcmp(key, "↓");
+    bool round = (strlen(key) == 1 && strchr("ABXY", key[0]) != NULL) || arrow;
     if (round) {
         // Match the filled background of the rectangular controller badges.
         const int cx = x + width / 2, cy = y + height / 2;
@@ -562,11 +564,15 @@ static void hint_single_badge(const char *key, int x, int y, int height,
             SDL_RenderDrawLine(app.renderer, cx - dx, cy + dy, cx + dx, cy + dy);
         }
         icon_circle(cx, cy, radius, 2, ink);
-        // Center the letter optically, not just the font's line box.
-        int glyph_h = 0;
-        TTF_SizeUTF8(app.small, key, NULL, &glyph_h);
-        centered_text(app.small, key, x, y + (height - glyph_h) / 2 - 2,
-                      width, ink);
+        if (arrow) {
+            hint_arrow(x, y, width, height, key, ink);
+        } else {
+            // Center the letter optically, not just the font's line box.
+            int glyph_h = 0;
+            TTF_SizeUTF8(app.small, key, NULL, &glyph_h);
+            centered_text(app.small, key, x, y + (height - glyph_h) / 2 - 2,
+                          width, ink);
+        }
         return;
     }
     rect(x, y, width, height, selected);

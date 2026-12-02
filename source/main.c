@@ -496,6 +496,177 @@ static void icon_circle(int x, int y, int radius, int thickness, SDL_Color color
     }
 }
 
+/* Controller legends share one visual vocabulary throughout NXLoad:
+ * face buttons are round, shoulder/system buttons are boxed, D-pad inputs
+ * have drawn arrows, and Minus is a deliberately thick standalone mark. */
+static bool hint_key(const char *name) {
+    static const char *const keys[] = {
+        "A", "B", "X", "Y", "L", "R", "ZL", "ZR",
+        "+", "-", "−", "←", "→", "↑", "↓",
+        "L / R", "← / →", "↑ / ↓"
+    };
+    for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); ++i)
+        if (!strcmp(keys[i], name)) return true;
+    return false;
+}
+
+static int hint_single_width(const char *name, int height) {
+    if (!strcmp(name, "−") || !strcmp(name, "-")) return height - 4;
+    if (!strcmp(name, "ZL") || !strcmp(name, "ZR")) return height + 10;
+    return height;
+}
+
+static int hint_badge_width(const char *key, int height) {
+    if (!strcmp(key, "L / R") || !strcmp(key, "← / →") ||
+        !strcmp(key, "↑ / ↓"))
+        return 2 * height + 11;
+    return hint_single_width(key, height);
+}
+
+static void hint_arrow(int x, int y, int width, int height,
+                       const char *name, SDL_Color ink) {
+    const int cx = x + width / 2, cy = y + height / 2;
+    int dx = !strcmp(name, "→") ? 1 : !strcmp(name, "←") ? -1 : 0;
+    int dy = !strcmp(name, "↓") ? 1 : !strcmp(name, "↑") ? -1 : 0;
+    SDL_SetRenderDrawColor(app.renderer, ink.r, ink.g, ink.b, ink.a);
+    if (dx) {
+        SDL_RenderDrawLine(app.renderer, cx - 5 * dx, cy, cx + 5 * dx, cy);
+        SDL_RenderDrawLine(app.renderer, cx - 5 * dx, cy + 1, cx + 5 * dx, cy + 1);
+        SDL_RenderDrawLine(app.renderer, cx + 5 * dx, cy, cx, cy - 5);
+        SDL_RenderDrawLine(app.renderer, cx + 5 * dx, cy, cx, cy + 5);
+    } else if (dy) {
+        SDL_RenderDrawLine(app.renderer, cx, cy - 5 * dy, cx, cy + 5 * dy);
+        SDL_RenderDrawLine(app.renderer, cx + 1, cy - 5 * dy, cx + 1, cy + 5 * dy);
+        SDL_RenderDrawLine(app.renderer, cx, cy + 5 * dy, cx - 5, cy);
+        SDL_RenderDrawLine(app.renderer, cx, cy + 5 * dy, cx + 5, cy);
+    }
+}
+
+static void hint_single_badge(const char *key, int x, int y, int height,
+                              SDL_Color ink) {
+    int width = hint_single_width(key, height);
+    if (!strcmp(key, "-") || !strcmp(key, "−")) {
+        // No frame around Minus; a bold line reads like a console button.
+        rect(x + 2, y + height / 2 - 2, width - 4, 4, ink);
+        return;
+    }
+    bool round = strlen(key) == 1 && strchr("ABXY", key[0]) != NULL;
+    if (round) {
+        icon_circle(x + width / 2, y + height / 2, height / 2 - 1, 2, ink);
+        centered_text(app.small, key, x, y + (height - TTF_FontHeight(app.small)) / 2,
+                      width, ink);
+        return;
+    }
+    rect(x, y, width, height, selected);
+    SDL_Rect border = {x, y, width, height};
+    SDL_SetRenderDrawColor(app.renderer, ink.r, ink.g, ink.b, ink.a);
+    SDL_RenderDrawRect(app.renderer, &border);
+    if (!strcmp(key, "←") || !strcmp(key, "→") ||
+        !strcmp(key, "↑") || !strcmp(key, "↓")) {
+        hint_arrow(x, y, width, height, key, ink);
+    } else if (!strcmp(key, "+")) {
+        rect(x + width / 2 - 6, y + height / 2 - 1, 13, 3, ink);
+        rect(x + width / 2 - 1, y + height / 2 - 6, 3, 13, ink);
+    } else {
+        centered_text(app.small, key, x, y + (height - TTF_FontHeight(app.small)) / 2,
+                      width, ink);
+    }
+}
+
+static void hint_badge(const char *key, int x, int y, int height, SDL_Color ink) {
+    if (!strcmp(key, "L / R") || !strcmp(key, "← / →") ||
+        !strcmp(key, "↑ / ↓")) {
+        const char *left = key[0] == 'L' ? "L" :
+                           key[0] == (char)0xe2 && key[2] == (char)0x90 ? "←" : "↑";
+        const char *right = key[0] == 'L' ? "R" :
+                            !strcmp(key, "← / →") ? "→" : "↓";
+        hint_single_badge(left, x, y, height, ink);
+        int gap_x = x + height;
+        SDL_SetRenderDrawColor(app.renderer, ink.r, ink.g, ink.b, ink.a);
+        SDL_RenderDrawLine(app.renderer, gap_x + 3, y + height - 5,
+                          gap_x + 8, y + 5);
+        hint_single_badge(right, gap_x + 11, y, height, ink);
+    } else {
+        hint_single_badge(key, x, y, height, ink);
+    }
+}
+
+typedef struct {
+    const char *key, *label;
+    int pixels, badge;
+} ControlLegend;
+
+static void draw_control_hints(TTF_Font *font, const char *message,
+                               int x, int y, int width, SDL_Color color,
+                               bool right_aligned) {
+    if (width <= 0 || !message || !*message) return;
+    char translated[1024];
+    snprintf(translated, sizeof(translated), "%s", tr(message));
+    char *fields[28] = {0};
+    size_t field_count = 0;
+    char *p = translated;
+    while (*p && field_count < sizeof(fields) / sizeof(fields[0])) {
+        while (*p == ' ') ++p;
+        if (!*p) break;
+        fields[field_count++] = p;
+        while (*p) {
+            if (p[0] == ' ' && p[1] == ' ') {
+                *p++ = '\0';
+                while (*p == ' ') ++p;
+                break;
+            }
+            ++p;
+        }
+    }
+    if (!field_count || field_count % 2) {
+        text(font, message, x, y, width, color);
+        return;
+    }
+    const int height = font == app.normal ? 28 : 23;
+    const int item_gap = font == app.normal ? 17 : 13;
+    const int label_gap = 6;
+    const size_t count = field_count / 2;
+    ControlLegend items[14];
+    int text_total = 0, fixed = (int)(count - 1) * item_gap;
+    for (size_t i = 0; i < count; ++i) {
+        items[i].key = fields[2 * i];
+        items[i].label = fields[2 * i + 1];
+        if (!hint_key(items[i].key)) {
+            text(font, message, x, y, width, color);
+            return;
+        }
+        items[i].badge = hint_badge_width(items[i].key, height);
+        items[i].pixels = 0;
+        TTF_SizeUTF8(font, items[i].label, &items[i].pixels, NULL);
+        text_total += SDL_max(0, items[i].pixels);
+        fixed += items[i].badge + label_gap;
+    }
+    double scale = (text_total && fixed + text_total > width) ?
+                   (double)SDL_max(0, width - fixed) / text_total : 1.0;
+    int used = fixed;
+    for (size_t i = 0; i < count; ++i)
+        used += (int)(items[i].pixels * scale);
+    int cursor = x + (right_aligned ? SDL_max(0, width - used) : 0);
+    for (size_t i = 0; i < count; ++i) {
+        if (cursor + items[i].badge > x + width) break;
+        hint_badge(items[i].key, cursor, y, height, color);
+        cursor += items[i].badge + label_gap;
+        int text_width = (int)(items[i].pixels * scale);
+        text_width = SDL_min(text_width, SDL_max(0, x + width - cursor));
+        if (text_width > 0)
+            text(font, items[i].label, cursor,
+                 y + SDL_max(0, (height - TTF_FontHeight(font)) / 2),
+                 text_width, color);
+        cursor += text_width + item_gap;
+    }
+}
+
+static void draw_help_footer(const char *message) {
+    rect(22, 654, 1236, 45, panel);
+    rect(22, 654, 1236, 1, selected);
+    draw_control_hints(app.small, message, 36, 665, 1208, gray, false);
+}
+
 static void update_header_status(uint64_t now, bool battery_service) {
     if (now < app.header_status_at) return;
     app.header_status_at = now + 5000;

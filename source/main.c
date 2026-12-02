@@ -576,8 +576,8 @@ static void hint_single_badge(const char *key, int x, int y, int height,
 static void hint_badge(const char *key, int x, int y, int height, SDL_Color ink) {
     if (!strcmp(key, "L / R") || !strcmp(key, "← / →") ||
         !strcmp(key, "↑ / ↓")) {
-        const char *left = key[0] == 'L' ? "L" :
-                           key[0] == (char)0xe2 && key[2] == (char)0x90 ? "←" : "↑";
+        const char *left = !strcmp(key, "L / R") ? "L" :
+                           !strcmp(key, "← / →") ? "←" : "↑";
         const char *right = key[0] == 'L' ? "R" :
                             !strcmp(key, "← / →") ? "→" : "↓";
         hint_single_badge(left, x, y, height, ink);
@@ -3297,7 +3297,7 @@ static void draw_settings(void) {
         app.update_notice;
     text(app.small, update, 195, 592, 895, blue);
     text(app.small, app.settings_notice, 195, 618, 895, blue);
-    text(app.small, "A  Обрати    B  Назад    +  Вихід", 40, 665, 1200, gray);
+    draw_help_footer("A  Обрати    B  Назад    +  Вихід");
 }
 
 static void draw_filters(void) {
@@ -3309,9 +3309,9 @@ static void draw_filters(void) {
     row(0, app.filter_row, 253, 270, 774, line);
     snprintf(line, sizeof(line), tr("Жанр        ‹  %s  ›"), tr(genre_names[app.draft_genre]));
     row(1, app.filter_row, 253, 327, 774, line);
-    text(app.small, "← / →  Змінити", 263, 417, 747, gray);
-    text(app.small, "A  Застосувати", 263, 458, 386, blue);
-    text(app.small, "B  Назад", 675, 458, 352, gray);
+    draw_control_hints(app.small, "← / →  Змінити", 263, 417, 747, gray, false);
+    draw_control_hints(app.small, "A  Застосувати", 263, 458, 386, blue, false);
+    draw_control_hints(app.small, "B  Назад", 675, 458, 352, gray, false);
 }
 
 static void draw_cover(void) {
@@ -3349,7 +3349,7 @@ static void draw_game_overview(void) {
             SDL_Rect dst = {430, 269, width, visible};
             SDL_RenderCopy(app.renderer, app.description, &src, &dst);
             if (height > 244)
-                text(app.small, "↑ / ↓  Читати опис", 430, 522, 769, gray);
+                draw_control_hints(app.small, "↑ / ↓  Читати опис", 430, 522, 769, gray, false);
         }
     } else {
         bool loading = (use_romsns_page_media() ||
@@ -3364,7 +3364,8 @@ static void draw_game_overview(void) {
         text(app.small, "Опис · ROMsHQ", 430, 548, 769, gray);
     } else if (app.metadata.original[0]) {
         text(app.small, app.show_original ? "Англійський оригінал" : "Український опис", 430, 548, 769, gray);
-        text(app.small, app.show_original ? "X  Українською" : "X  Показати оригінал", 430, 577, 769, blue);
+        draw_control_hints(app.small, app.show_original ? "X  Українською" :
+                           "X  Показати оригінал", 430, 577, 769, blue, false);
     }
 }
 
@@ -3401,7 +3402,7 @@ static void draw_game_screenshots(void) {
         char count[72];
         snprintf(count, sizeof(count), tr("L / R   %zu / %zu     A  На весь екран"),
                  app.screenshot_index + 1, app.gallery.count);
-        text(app.small, count, 430, 604, 769, blue);
+        draw_control_hints(app.small, count, 430, 604, 769, blue, false);
     }
 }
 
@@ -3484,7 +3485,7 @@ static void draw_game(void) {
             char label[96];
             snprintf(label, sizeof(label), tr("X  Трейлери · %zu"), app.trailers.count);
             rect(945, 595, 259, 34, selected);
-            text(app.small, label, 960, 603, 230, blue);
+            draw_control_hints(app.small, label, 960, 600, 230, blue, false);
         }
     }
     else draw_game_files();
@@ -3598,7 +3599,7 @@ static void draw_update_details(const char *version) {
         text(app.small, line, 176, UPDATE_NOTES_Y + row * UPDATE_NOTES_LINE, UPDATE_NOTES_WIDTH, white);
     }
     if (app.update_line_count > UPDATE_NOTES_ROWS) {
-        text(app.small, "↑ / ↓  Прокрутити", 176, 576, 480, gray);
+        draw_control_hints(app.small, "↑ / ↓  Прокрутити", 176, 576, 480, gray, false);
         int height = UPDATE_NOTES_LINE * UPDATE_NOTES_ROWS;
         int thumb = SDL_max(16, height * UPDATE_NOTES_ROWS / app.update_line_count);
         int top = (height - thumb) * app.update_details_scroll / (app.update_line_count - UPDATE_NOTES_ROWS);
@@ -3606,7 +3607,7 @@ static void draw_update_details(const char *version) {
         rect(1107, UPDATE_NOTES_Y + top, 3, thumb, blue);
     }
     rect(820, 567, 278, 38, selected);
-    right_text(app.small, "B  Назад", 832, 576, 250, blue);
+    draw_control_hints(app.small, "B  Назад", 832, 576, 250, blue, true);
 }
 
 static void draw_update_dialog(void) {
@@ -3625,9 +3626,9 @@ static void draw_update_dialog(void) {
     text(app.normal, line, 224, 298, 828, gray);
     text(app.small, "Оновлення встановиться автоматично після завершення черги.", 224, 343, 828, gray);
     text(app.small, app.update_target, 224, 374, 828, gray);
-    text(app.normal, "A  Встановити", 224, 428, 262, blue);
-    text(app.normal, "X  Деталі", 500, 428, 277, blue);
-    text(app.normal, "B  Пізніше", 793, 428, 255, gray);
+    draw_control_hints(app.normal, "A  Встановити", 224, 426, 262, blue, false);
+    draw_control_hints(app.normal, "X  Деталі", 500, 426, 277, blue, false);
+    draw_control_hints(app.normal, "B  Пізніше", 793, 426, 255, gray, false);
 }
 
 static void draw_trailer(void) {
@@ -3643,15 +3644,15 @@ static void draw_trailer(void) {
     }
     if (status || app.trailer_state == TRAILER_PAUSED || SDL_GetTicks64() < app.trailer_controls_until) {
         rect(0, 0, 153, 60, black);
-        text(app.small, "B  Назад", 25, 19, 115, light);
+        draw_control_hints(app.small, "B  Назад", 25, 17, 115, light, false);
         rect(0, 662, 1280, 58, black);
         const char *controls = app.trailer_state == TRAILER_ERROR || app.trailer_state == TRAILER_ENDED ?
             "A  Відтворити знову" : "A  Пауза / Відтворити    ← / →  ±10 с";
-        text(app.small, controls, 40, 681, 760, light);
+        draw_control_hints(app.small, controls, 40, 676, 760, light, false);
         if (app.trailers.count > 1) {
             char page[64];
             snprintf(page, sizeof(page), "L / R    %zu / %zu", app.trailer_index + 1, app.trailers.count);
-            right_text(app.small, page, 1000, 681, 230, light);
+            draw_control_hints(app.small, page, 1000, 676, 230, light, true);
         }
     }
 }
@@ -3718,8 +3719,8 @@ static void draw_exit_confirmation(void) {
          224, 299, 828, white);
     text(app.small, tr("Незавершену операцію не можна буде продовжити з цього місця."),
          224, 355, 828, gray);
-    text(app.normal, tr("A  Вийти"), 224, 428, 396, blue);
-    text(app.normal, tr("B  Скасувати"), 656, 428, 390, gray);
+    draw_control_hints(app.normal, "A  Вийти", 224, 425, 396, blue, false);
+    draw_control_hints(app.normal, "B  Скасувати", 656, 425, 390, gray, false);
 }
 
 static void draw_installer_dialog(void) {
@@ -3733,8 +3734,8 @@ static void draw_installer_dialog(void) {
     const char *hint = busy ? "DBI можна відкрити після завершення черги" :
                        app.installer_error ? app.installer_error : guide;
     text(app.small, hint, 224, app.installer_reason[0] ? 377 : 355, 828, gray);
-    text(app.normal, "A  Відкрити DBI", 224, 428, 396, busy ? gray : blue);
-    text(app.normal, "B  Назад", 656, 428, 390, gray);
+    draw_control_hints(app.normal, "A  Відкрити DBI", 224, 425, 396, busy ? gray : blue, false);
+    draw_control_hints(app.normal, "B  Назад", 656, 425, 390, gray, false);
 }
 
 static void draw(void) {
@@ -3781,26 +3782,26 @@ static void draw(void) {
     else if (app.screen == GAME) draw_game();
     else draw_downloads();
     if (app.screen == LIBRARY) {
-        text(app.small, app.query[0] ?
+        draw_help_footer(app.query[0] ?
              "A  Відкрити    B  Скинути пошук    X  Пошук    Y  Вибране    L / R  Розділи    ZL  Сортування    −  Налаштування" :
-             "A  Відкрити    B  На початок    X  Пошук    Y  Вибране    L / R  Розділи    ZL  Сортування    −  Налаштування",
-             40, 665, 1200, gray);
+             "A  Відкрити    B  На початок    X  Пошук    Y  Вибране    L / R  Розділи    ZL  Сортування    −  Налаштування");
     } else if (app.screen == GAME) {
-        text(app.small, "← / →  Вкладки    Y  Вибране    B  Назад    ↑  Верхнє меню    −  Налаштування",
-             40, 665, 1200, gray);
+        draw_help_footer("← / →  Вкладки    Y  Вибране    B  Назад    ↑  Верхнє меню    −  Налаштування");
     } else {
-        text(app.small, app.queue_focus || !app.saved_count ?
-             app.download_paused ? "← / →  Списки    A  Продовжити" :
-             network_download_active() ? "← / →  Списки    A  Пауза" :
-             "← / →  Списки    A  Обрати" :
-             "← / →  Списки    A  Встановити / розпакувати", 40, 665, 410, gray);
-        text(app.small, app.queue_focus ? "X  Прибрати з черги" : "X  Видалити файл", 455, 665, 225, gray);
-        if (app.download_busy || app.download_paused)
-            text(app.small, "Y  Скасувати", 685, 665, 190, gray);
-        else if (!app.queue_focus && app.saved_count && !app.queue_count)
-            text(app.small, "ZL  Відкрити DBI", 685, 665, 190, gray);
-        text(app.small, "B  Назад", 880, 665, DOWNLOADS_DIM_X - 880, gray);
-        text(app.small, "−  Вимкнути екран", DOWNLOADS_DIM_X, 665, TOP_END - DOWNLOADS_DIM_X, gray);
+        const char *navigation = app.queue_focus || !app.saved_count ?
+            app.download_paused ? "← / →  Списки    A  Продовжити" :
+            network_download_active() ? "← / →  Списки    A  Пауза" :
+            "← / →  Списки    A  Обрати" :
+            "← / →  Списки    A  Встановити / розпакувати";
+        const char *edit = app.queue_focus ? "X  Прибрати з черги" : "X  Видалити файл";
+        const char *extra = (app.download_busy || app.download_paused) ?
+            "Y  Скасувати" : (!app.queue_focus && app.saved_count && !app.queue_count) ?
+            "ZL  Відкрити DBI" : "";
+        char legend[768];
+        snprintf(legend, sizeof(legend), "%s    %s%s%s    %s    %s",
+                 tr(navigation), tr(edit), *extra ? "    " : "",
+                 *extra ? tr(extra) : "", tr("B  Назад"), tr("−  Вимкнути екран"));
+        draw_help_footer(legend);
     }
     if (app.filters_open) draw_filters();
     if (update_dialog_visible()) draw_update_dialog();
@@ -3812,13 +3813,13 @@ static void draw(void) {
         text(app.small, app.draft_transfer.name, 224, 284, 828, gray);
         row(0, app.download_choice, 225, 324, 828, app.draft_transfer.unpack ? "Розпакувати" : "Завантажити");
         row(1, app.download_choice, 225, 384, 828, app.draft_transfer.unpack ? "Розпакувати й встановити" : "Завантажити й встановити");
-        text(app.small, "A  Обрати     B  Назад", 224, 454, 828, gray);
+        draw_control_hints(app.small, "A  Обрати     B  Назад", 224, 451, 828, gray, false);
     } else if (app.delete_file[0]) {
         rect(190, 200, 900, 305, selected);
         text(app.large, "Видалити файл?", 224, 230, 828, white);
         text(app.normal, app.delete_file, 224, 298, 828, white);
-        text(app.normal, "A  Видалити", 224, 428, 396, blue);
-        text(app.normal, "B  Скасувати", 656, 428, 390, gray);
+        draw_control_hints(app.normal, "A  Видалити", 224, 425, 396, blue, false);
+        draw_control_hints(app.normal, "B  Скасувати", 656, 425, 390, gray, false);
     }
     if (app.confirm_exit) draw_exit_confirmation();
     SDL_RenderPresent(app.renderer);

@@ -368,7 +368,14 @@ void check_update(UpdateCheck *check) {
         return;
     }
     if (!read_token(token)) {
-        check->error = check_release(&r, check);
+        // Do not silently switch to Releases when a token file exists but
+        // cannot be parsed: that hides newer Actions builds from the user.
+        if (access(TOKEN_PATH, F_OK) == 0) {
+            check->error = "Файл github-token.txt не прочитано або формат токена неправильний. "
+                           "Перевір switch/nxload/github-token.txt (без пробілів на початку).";
+        } else {
+            check->error = check_release(&r, check);
+        }
         goto done;
     }
     const char *runs = ACTIONS "runs?branch=" UPDATE_BRANCH "&event=push&status=success&per_page=10";

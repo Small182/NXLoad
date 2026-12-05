@@ -29,7 +29,7 @@ LIBS := $(NETWORK_LIBS) $(subst -larchive,$(ARCHIVE_LIB),$(PORT_LIBS)) -lGLESv2 
 ifeq ($(TOPDIR),$(CURDIR))
 export TOPDIR
 export OUTPUT := $(CURDIR)/$(TARGET)
-export VPATH := $(CURDIR)/source
+export VPATH := $(CURDIR)/source:$(CURDIR)/source/platform
 export DEPSDIR := $(CURDIR)/build
 export INCLUDE := -I$(NXLOAD_NETWORK)/include -I$(PORTLIBS)/include -I$(LIBNX)/include -I$(PORTLIBS)/include/libxml2
 export LIBPATHS := -L$(PORTLIBS)/lib -L$(LIBNX)/lib
@@ -50,7 +50,7 @@ $(GALLERIES): $(TOPDIR)/tools/build-galleries.py
 clean:
 	rm -rf build $(TARGET).elf $(TARGET).nacp $(TARGET).nro
 else
-OFILES := main.o catalog.o game_info.o steam_media.o cover_cache.o fichier.o unpack.o install.o updater.o settings.o novelty.o language.o range.o tls_platform.o trailers.o
+OFILES := main.o catalog.o game_info.o steam_media.o cover_cache.o fichier.o unpack.o install.o updater.o settings.o novelty.o language.o range.o tls_platform.o trailers.o safe_file.o
 all: $(OUTPUT).nro
 $(OUTPUT).nro: $(OUTPUT).elf $(OUTPUT).nacp $(TITLEDB) $(CATALOG_META) $(GALLERIES) $(ROMSHQ_SEED)
 $(OUTPUT).elf: $(OFILES) $(ARCHIVE_LIB)

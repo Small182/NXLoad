@@ -23,6 +23,7 @@
 #include "storage.h"
 #include "settings.h"
 #include "novelty.h"
+#include "platform/safe_file.h"
 #include "language.h"
 #include "unpack.h"
 #include "updater.h"
@@ -279,6 +280,18 @@ static bool valid_download_request(const DownloadRequest *r) {
     return !strncmp(r->url, "https://", 8);
 }
 
+typedef struct {
+    const DownloadQueueHeader *header;
+    const DownloadRequest *items;
+    size_t count;
+} DownloadQueueFile;
+
+static bool write_download_queue(FILE *file, const void *context) {
+    const DownloadQueueFile *queue = context;
+    return fwrite(queue->header, sizeof(*queue->header), 1, file) == 1 &&
+        fwrite(queue->items, sizeof(*queue->items), queue->count, file) == queue->count;
+}
+
 static bool save_download_queue(void) {
     bool active = (app.download_busy || app.download_paused) &&
                   !app.active_transfer.app_update;
@@ -312,33 +325,14 @@ static bool save_download_queue(void) {
         header.total = atomic_load(&app.download.total);
     }
     header.checksum = queue_checksum(items, count);
-    FILE *file = fopen(DOWNLOAD_QUEUE_TEMP, "wb");
-    bool ok = file &&
-        fwrite(&header, sizeof(header), 1, file) == 1 &&
-        fwrite(items, sizeof(*items), count, file) == count &&
-        fflush(file) == 0 && fsync(fileno(file)) == 0;
-    if (file && fclose(file)) ok = false;
+    static const SafeFilePolicy policy = {
+        .probe = SAFE_PROBE_ACCESS, .require_backup_unlink = false, .unlink_temp_if_open_fails = true,
+    };
+    DownloadQueueFile queue = {&header, items, count};
+    bool ok = safe_file_replace(DOWNLOAD_QUEUE_PATH, DOWNLOAD_QUEUE_TEMP, DOWNLOAD_QUEUE_BACKUP, &policy,
+                                write_download_queue, &queue);
     free(items);
-    if (!ok) {
-        unlink(DOWNLOAD_QUEUE_TEMP);
-        return false;
-    }
-    bool moved = false;
-    if (!access(DOWNLOAD_QUEUE_PATH, F_OK)) {
-        unlink(DOWNLOAD_QUEUE_BACKUP);
-        if (rename(DOWNLOAD_QUEUE_PATH, DOWNLOAD_QUEUE_BACKUP)) {
-            unlink(DOWNLOAD_QUEUE_TEMP);
-            return false;
-        }
-        moved = true;
-    }
-    if (rename(DOWNLOAD_QUEUE_TEMP, DOWNLOAD_QUEUE_PATH)) {
-        if (moved) rename(DOWNLOAD_QUEUE_BACKUP, DOWNLOAD_QUEUE_PATH);
-        unlink(DOWNLOAD_QUEUE_TEMP);
-        return false;
-    }
-    unlink(DOWNLOAD_QUEUE_BACKUP);
-    return true;
+    return ok;
 }
 
 static bool load_download_queue_path(const char *path) {

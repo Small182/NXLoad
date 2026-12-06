@@ -3385,6 +3385,19 @@ static void log_start(void) {
     log_sync();
 }
 
+// The memory of the process now (DEF-4: does NXLoad run out of it later).
+static void log_memory(const char *when) {
+    u64 total = 0, used = 0;
+    Result total_result = svcGetInfo(&total, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE, 0);
+    Result used_result = svcGetInfo(&used, InfoType_UsedMemorySize, CUR_PROCESS_HANDLE, 0);
+    if (R_SUCCEEDED(total_result) && R_SUCCEEDED(used_result))
+        log_info("memory %s: total %llu MiB, used %llu MiB", when, (unsigned long long)(total >> 20),
+                 (unsigned long long)(used >> 20));
+    else
+        log_error("memory %s: svcGetInfo total rc 0x%x, used rc 0x%x", when, (unsigned)total_result,
+                  (unsigned)used_result);
+}
+
 static void log_result(const char *what, Result result) {
     if (R_SUCCEEDED(result)) log_info("%s: ok", what);
     else log_error("%s: rc 0x%x", what, (unsigned)result);
@@ -3452,8 +3465,10 @@ int main(int argc, char **argv) {
         app.large = font_open(&font, 39);
         ok = app.window && app.renderer && app.small && app.normal && app.large;
     }
-    if (ok)
+    if (ok) {
         log_info("SDL: window, renderer and fonts ready");
+        log_memory("after SDL start");
+    }
     else if (services_ok)
         log_error("SDL: window %s, renderer %s, fonts %s: %s", app.window ? "ok" : "missing",
                   app.renderer ? "ok" : "missing", app.small && app.normal && app.large ? "ok" : "missing",
@@ -3552,6 +3567,8 @@ int main(int argc, char **argv) {
         snprintf(name, sizeof(name), "cover-%zu", i);
         note_worker(stopped, sizeof(stopped), app.cover_jobs[i].busy, name);
     }
+    // Before the waits and before anything is freed.
+    log_memory("at exit");
     // Before the waits: if one of them hangs, the log shows what it waited for.
     log_info("exit: stopping workers:%s", stopped[0] ? stopped : " none");
     log_sync();

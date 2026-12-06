@@ -1,0 +1,244 @@
+#ifndef NXLOAD_APP_H
+#define NXLOAD_APP_H
+
+#include <switch.h>
+#include <SDL2/SDL.h>
+#include <SDL2/SDL_ttf.h>
+#include <curl/curl.h>
+#include <stdatomic.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "catalog.h"
+#include "game_info.h"
+#include "storage.h"
+#include "settings.h"
+#include "novelty.h"
+#include "updater.h"
+#include "trailers.h"
+
+#define GRID_COLUMNS 6
+#define GRID_ROWS 2
+#define GRID_X 40
+#define GRID_Y 159
+#define GRID_STEP_X 202
+#define GRID_STEP_Y 219
+#define GRID_WIDTH 190
+#define GRID_HEIGHT 190
+#define GRID_VIEW_TOP (GRID_Y - 6)
+#define GRID_VIEW_BOTTOM (GRID_Y + (GRID_ROWS - 1) * GRID_STEP_Y + GRID_HEIGHT + 6)
+#define GRID_DRAG_THRESHOLD 8
+#define FILE_ROWS 5
+#define FILE_LIST_Y 259
+#define FILE_LIST_BOTTOM 592
+#define FILE_STEP 48
+#define FAVORITES_PATH NXLOAD_APP_DIR "/favorites.txt"
+#define FAVORITES_TAB GENRE_COUNT
+#define HISTORY_LIMIT 96
+#define COVER_SLOTS 72
+#define COVER_LOOKAHEAD (2 * GRID_ROWS * GRID_COLUMNS)
+#define TEXT_SLOTS 128
+#define COVER_WORKERS 3
+#define GRID_THUMB_SIZE 180
+#define DOWNLOAD_QUEUE_LIMIT 24
+#define DOWNLOAD_QUEUE_PATH NXLOAD_APP_DIR "/downloads.queue"
+#define DOWNLOAD_QUEUE_TEMP DOWNLOAD_QUEUE_PATH ".tmp"
+#define DOWNLOAD_QUEUE_BACKUP DOWNLOAD_QUEUE_PATH ".prev"
+#define UPDATE_NOTES_WIDTH 920
+#define UPDATE_NOTES_Y 211
+#define UPDATE_NOTES_LINE 23
+#define UPDATE_NOTES_ROWS 15
+#define UPDATE_SPINNER_FRAME_MS 75
+
+typedef enum { LIBRARY, GAME, DOWNLOADS } Screen;
+typedef enum { BACKLIGHT_UNCHANGED, BACKLIGHT_APPLET, BACKLIGHT_LBL } BacklightControl;
+typedef enum { SLEEP_UNCHANGED, SLEEP_APPLET, SLEEP_MEDIA } SleepControl;
+typedef enum { TOP_NONE, TOP_SEARCH, TOP_DOWNLOADS, TOP_SETTINGS } TopFocus;
+typedef enum {
+    SETTINGS_DEFAULT, SETTINGS_RAR, SETTINGS_NSP, SETTINGS_AUTO_CATALOG, SETTINGS_INITIAL_SORT,
+    SETTINGS_NSROMS, SETTINGS_ROMSHQ, SETTINGS_ROMSNS, SETTINGS_THEME, SETTINGS_LANGUAGE,
+    SETTINGS_REFRESH_CATALOG, SETTINGS_UPDATE, SETTINGS_ROWS
+} SettingRow;
+
+#define TAB_Y 96
+#define TAB_HEIGHT 41
+#define SETTINGS_Y 152
+#define SETTINGS_STEP 41
+#define SETTINGS_VISIBLE 10
+#define TOP_Y 21
+#define TOP_HEIGHT 53
+#define TOP_ICON_Y 34
+#define TOP_END 1240
+#define BATTERY_WIDTH 36
+#define SETTINGS_END (TOP_END - BATTERY_WIDTH)
+#define SETTINGS_X (SETTINGS_END - 65)
+#define DOWNLOADS_X (SETTINGS_X - 67)
+#define HEADER_ACTION_X (DOWNLOADS_X - 132)
+#define HEADER_ACTION_WIDTH (DOWNLOADS_X - HEADER_ACTION_X - 8)
+#define COMPACT_BACK_X (SETTINGS_X - 120)
+#define COMPACT_BACK_WIDTH 112
+#define SD_STATUS_WIDTH 240
+#define SD_STATUS_GAP 50
+#define DOWNLOADS_DIM_X 1000
+typedef enum { GAME_OVERVIEW, GAME_MEDIA, GAME_FILES } GameTab;
+typedef enum { SORT_RATING, SORT_NAME, SORT_RELEASE, SORT_ADDED, SORT_COUNT } SortMode;
+
+enum { WORKER_PRIORITY = 0x2c, STORAGE_WORKER_PRIORITY = 0x30 };
+
+static const char *const sort_names[] = {
+    "За рейтингом", "За алфавітом", "За датою виходу", "За новизною"
+};
+static const char *const genre_names[] = {
+    "Усі жанри", "Екшн", "Пригоди", "Аркада", "Настільні", "Освітні", "Файтинг",
+    "Шутер від першої особи", "Музика", "Для вечірок", "Платформер", "Головоломки",
+    "Гонки", "RPG", "Шутер", "Симуляція", "Спорт", "Стратегії", "Інше", "Порти",
+};
+#define GENRE_COUNT (sizeof(genre_names) / sizeof(genre_names[0]))
+#define PORTS_GENRE (GENRE_COUNT - 1)
+static const size_t genre_tabs[] = {0, 1, 2, 13, 11, 12, 17, FAVORITES_TAB};
+static const int tab_widths[] = {96, 122, 137, 104, 178, 125, 145, 169};
+#define TAB_COUNT (sizeof(genre_tabs) / sizeof(genre_tabs[0]))
+
+typedef struct {
+    bool heading;
+    const GameFile *file;
+    const char *label;
+} FileRow;
+
+typedef struct {
+    char file[256];
+} SavedFile;
+
+typedef struct {
+    char name[CATALOG_TEXT], url[2048], id[DLARCHIVE_ID_CAPACITY];
+    GameFileSource source;
+    bool unpack, install_local, install_after_download, app_update, homebrew_port;
+    UpdateBuild update;
+} DownloadRequest;
+
+typedef struct {
+    char url[CATALOG_URL];
+    SDL_Texture *texture;
+    uint64_t last_used;
+} CachedCover;
+
+typedef struct {
+    char url[CATALOG_URL];
+    atomic_bool cancel;
+    SDL_Surface *image;
+    Thread thread;
+    CURL *connection;
+    CatalogFetchStatus screenshot_status, cover_status;
+    bool screenshot, busy, from_network;
+} CoverJob;
+
+typedef struct {
+    SDL_Window *window;
+    SDL_Renderer *renderer;
+    SDL_Texture *description;
+    TTF_Font *small;
+    TTF_Font *normal;
+    TTF_Font *large;
+    Screen screen, previous;
+    size_t rows[MERGED_CAPACITY];
+    size_t game_count, genre_count, game_index, file_index, saved_count, saved_index;
+    int grid_scroll, file_scroll;
+    bool favorites_open, dimmed;
+    BacklightControl backlight;
+    SleepControl sleep_control;
+    char (*favorites)[CATALOG_TEXT];
+    size_t favorites_count;
+    uint64_t deleted_until, prefetch_at;
+    SortMode sort, draft_sort, genre_sort[GENRE_COUNT];
+    bool filter_sort_changed;
+    size_t genre, draft_genre, filter_row;
+    bool filters_open, genre_focus, settings_open;
+    TopFocus top_focus;
+    size_t settings_row;
+    Settings settings;
+    uint64_t background_check_at;
+    uint64_t header_status_at;
+    int battery_percent;
+    char sd_status[48];
+    CatalogIndex catalogs[CATALOG_SOURCE_COUNT];
+    CatalogEntry entries[MERGED_CAPACITY];
+    NoveltyTracker novelty;
+    uint64_t novelty_scores[MERGED_CAPACITY];
+    size_t entry_count;
+    CatalogIndexJob index_job;
+    Thread index_thread;
+    bool index_busy, show_partial_index;
+    unsigned refresh_waiting;
+    bool files_loaded[CATALOG_SOURCE_COUNT];
+    char file_errors[CATALOG_SOURCE_COUNT][CATALOG_TEXT], favorite_key[CATALOG_TEXT];
+    char index_notice[CATALOG_SOURCE_COUNT][CATALOG_TEXT], settings_notice[192], update_notice[192];
+    Game active_game, game_sources[CATALOG_SOURCE_COUNT];
+    const CatalogMetadata *active_metadata;
+    GameTab game_tab;
+    size_t screenshot_index;
+    int description_scroll;
+    bool show_original, fullscreen_shot;
+    GameMetadata metadata;
+    char port_description[PORT_DESCRIPTION_BYTES];
+    bool romsns_only, romshq_catalog_match;
+    GameGallery gallery;
+    GalleryJob gallery_job;
+    Thread gallery_thread;
+    bool gallery_busy, gallery_requested;
+    GameTrailers trailers;
+    TrailerJob trailer_job;
+    Thread trailer_thread;
+    bool trailer_busy, trailer_requested, trailer_open;
+    size_t trailer_index;
+    uint64_t trailer_controls_until;
+    TrailerState trailer_state;
+    bool confirm_install, confirm_exit, confirm_exit_installing, choose_download, close, download_busy, download_finished, download_paused;
+    bool catalog_busy[CATALOG_SOURCE_COUNT];
+    size_t download_choice;
+    char update_target[256], staged_update_sha[41];
+    bool update_ready, update_checking, update_offered, update_details_open;
+    bool update_parked_download;
+    uint64_t update_parked_received, update_parked_total;
+    UpdateCheck update_check;
+    Thread update_thread;
+    struct { uint16_t offset, length; } update_lines[UPDATE_DETAILS_BYTES];
+    int update_line_count, update_details_scroll;
+    char query[96], notice[192], cover_issue[96], delete_file[sizeof(((SavedFile *)0)->file)];
+    uint64_t cover_issue_until;
+    char installer_file[sizeof(((SavedFile *)0)->file)];
+    char installer_reason[192];
+    const char *installer_error;
+    DownloadRequest active_transfer, draft_transfer, queue[DOWNLOAD_QUEUE_LIMIT];
+    size_t queue_count, queue_index;
+    bool queue_focus;
+    SavedFile saved[HISTORY_LIMIT];
+    GameDetails details[CATALOG_SOURCE_COUNT];
+    CatalogJob pending[CATALOG_SOURCE_COUNT];
+    struct {
+        GameFile file;
+        char page[CATALOG_URL];
+        atomic_bool cancel;
+        Thread thread;
+        bool busy;
+    } size_job;
+    FichierJob download;
+    Thread catalog_thread[CATALOG_SOURCE_COUNT], download_thread;
+    CoverJob cover_jobs[COVER_WORKERS];
+    CachedCover covers[COVER_SLOTS];
+    uint64_t previous_bytes;
+    double speed;
+    unsigned speed_stage;
+    uint64_t speed_time;
+} App;
+
+/* Declarations shared by the modules split out of main.c: layout macros,
+ * enums, the tables GENRE_COUNT and TAB_COUNT count, the state types and
+ * struct App. The one App is defined in app/app.c.
+ * Hidden: it never leaves the module,
+ * so the compiler addresses it directly, as it did when it was static in
+ * main.c (with default visibility the Switch PIE build reads it through
+ * the GOT). */
+extern App app __attribute__((visibility("hidden")));
+
+#endif

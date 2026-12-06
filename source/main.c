@@ -23,6 +23,7 @@
 #include "storage.h"
 #include "settings.h"
 #include "novelty.h"
+#include "platform/log.h"
 #include "platform/safe_file.h"
 #include "language.h"
 #include "unpack.h"
@@ -3347,6 +3348,54 @@ static TTF_Font *font_open(const PlFontData *font, int points) {
 void nx_tls_threading_init(void);
 void nx_tls_threading_exit(void);
 
+static const char *applet_type_name(AppletType type) {
+    switch (type) {
+    case AppletType_None: return "None";
+    case AppletType_Default: return "Default";
+    case AppletType_Application: return "Application";
+    case AppletType_SystemApplet: return "SystemApplet";
+    case AppletType_LibraryApplet: return "LibraryApplet";
+    case AppletType_OverlayApplet: return "OverlayApplet";
+    case AppletType_SystemApplication: return "SystemApplication";
+    }
+    return "unknown";
+}
+
+// The first lines of the session log, before any service that may fail in
+// applet mode: version, firmware, applet type and the memory of the process.
+static void log_start(void) {
+    log_info("start: NXLoad %s, build %.12s", NXLOAD_VERSION, NXLOAD_BUILD_SHA);
+    u32 firmware = hosversionGet();
+    if (firmware)
+        log_info("firmware: %u.%u.%u", (unsigned)HOSVER_MAJOR(firmware), (unsigned)HOSVER_MINOR(firmware),
+                 (unsigned)HOSVER_MICRO(firmware));
+    else
+        log_info("firmware: unknown");
+    AppletType type = appletGetAppletType();
+    log_info("applet: %s (%d)", applet_type_name(type), (int)type);
+    u64 total = 0, used = 0;
+    Result total_result = svcGetInfo(&total, InfoType_TotalMemorySize, CUR_PROCESS_HANDLE, 0);
+    Result used_result = svcGetInfo(&used, InfoType_UsedMemorySize, CUR_PROCESS_HANDLE, 0);
+    log_info("memory: heap override %llu MiB", (unsigned long long)(envGetHeapOverrideSize() >> 20));
+    if (R_SUCCEEDED(total_result) && R_SUCCEEDED(used_result))
+        log_info("memory: total %llu MiB, used %llu MiB", (unsigned long long)(total >> 20),
+                 (unsigned long long)(used >> 20));
+    else
+        log_error("memory: svcGetInfo total rc 0x%x, used rc 0x%x", (unsigned)total_result, (unsigned)used_result);
+    log_sync();
+}
+
+static void log_result(const char *what, Result result) {
+    if (R_SUCCEEDED(result)) log_info("%s: ok", what);
+    else log_error("%s: rc 0x%x", what, (unsigned)result);
+}
+
+// " name" appended to a list of the workers stopped at exit.
+static void note_worker(char *list, size_t size, bool busy, const char *name) {
+    size_t used = strlen(list);
+    if (busy && used < size) snprintf(list + used, size - used, " %s", name);
+}
+
 int main(int argc, char **argv) {
     const char *self = argc > 0 && argv && argv[0] ? argv[0] : "";
     size_t self_len = strlen(self);
@@ -3357,20 +3406,41 @@ int main(int argc, char **argv) {
     else if (self_len < sizeof(app.update_target) - 5 && self_len >= 5 && self[0] == '/' &&
              !strchr(self, '"') && !strstr(self, "/../") && !strcasecmp(self + self_len - 4, ".nro"))
         snprintf(app.update_target, sizeof(app.update_target), "sdmc:%s", self);
+    log_open();
+    log_start();
     nx_tls_threading_init();
-    bool romfs_ready = R_SUCCEEDED(romfsInit());
+    Result romfs_result = romfsInit();
+    bool romfs_ready = R_SUCCEEDED(romfs_result);
+    log_result("romfsInit", romfs_result);
     Result entropy = csrngInitialize();
+    log_result("csrngInitialize", entropy);
     SocketInitConfig socket_config = *socketGetDefaultInitConfig();
     socket_config.tcp_rx_buf_size = 512 * 1024;
     socket_config.tcp_rx_buf_max_size = 2 * 1024 * 1024;
     socket_config.sb_efficiency = 8;
     Result sockets = socketInitialize(&socket_config);
-    if (R_FAILED(sockets)) sockets = socketInitializeDefault();
-    bool curl_ready = romfs_ready && R_SUCCEEDED(entropy) && R_SUCCEEDED(sockets) && curl_global_init(CURL_GLOBAL_DEFAULT) == CURLE_OK;
+    if (R_FAILED(sockets)) {
+        log_error("socketInitialize: rc 0x%x, trying the default config", (unsigned)sockets);
+        sockets = socketInitializeDefault();
+        log_result("socketInitializeDefault", sockets);
+    } else {
+        log_info("socketInitialize: ok");
+    }
+    int curl_code = -1;
+    bool curl_ready = romfs_ready && R_SUCCEEDED(entropy) && R_SUCCEEDED(sockets) &&
+        (curl_code = curl_global_init(CURL_GLOBAL_DEFAULT)) == CURLE_OK;
+    if (curl_ready) log_info("curl_global_init: ok");
+    else if (curl_code < 0) log_error("curl_global_init: not called (romfs, csrng or sockets failed)");
+    else log_error("curl_global_init: curl code %d", curl_code);
     Result font_service = plInitialize(PlServiceType_User);
+    log_result("plInitialize", font_service);
     PlFontData font = {0};
+    Result font_result = (Result)-1;
     bool ok = curl_ready && R_SUCCEEDED(font_service) &&
-        R_SUCCEEDED(plGetSharedFontByType(&font, PlSharedFontType_Standard));
+        R_SUCCEEDED(font_result = plGetSharedFontByType(&font, PlSharedFontType_Standard));
+    if (curl_ready && R_SUCCEEDED(font_service)) log_result("plGetSharedFontByType", font_result);
+    bool services_ok = ok;
+    log_sync();
     SDL_SetMainReady();
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "linear");
     ok = ok && SDL_Init(SDL_INIT_VIDEO) == 0 && TTF_Init() == 0;
@@ -3382,6 +3452,12 @@ int main(int argc, char **argv) {
         app.large = font_open(&font, 39);
         ok = app.window && app.renderer && app.small && app.normal && app.large;
     }
+    if (ok)
+        log_info("SDL: window, renderer and fonts ready");
+    else if (services_ok)
+        log_error("SDL: window %s, renderer %s, fonts %s: %s", app.window ? "ok" : "missing",
+                  app.renderer ? "ok" : "missing", app.small && app.normal && app.large ? "ok" : "missing",
+                  SDL_GetError());
     PadState pad;
     padConfigureInput(1, HidNpadStyleSet_NpadStandard);
     padInitializeDefault(&pad);
@@ -3459,6 +3535,26 @@ int main(int argc, char **argv) {
         }
         consoleExit(NULL);
     }
+    char stopped[256] = "";
+    note_worker(stopped, sizeof(stopped), app.update_checking, "update-check");
+    note_worker(stopped, sizeof(stopped), app.index_busy, "index");
+    note_worker(stopped, sizeof(stopped), app.gallery_busy, "gallery");
+    note_worker(stopped, sizeof(stopped), app.trailer_busy, "trailer");
+    note_worker(stopped, sizeof(stopped), app.size_job.busy, "file-size");
+    for (unsigned source = 0; source < CATALOG_SOURCE_COUNT; ++source) {
+        char name[32];
+        snprintf(name, sizeof(name), "catalog-%u", source);
+        note_worker(stopped, sizeof(stopped), app.catalog_busy[source], name);
+    }
+    note_worker(stopped, sizeof(stopped), app.download_busy, "download");
+    for (size_t i = 0; i < COVER_WORKERS; ++i) {
+        char name[32];
+        snprintf(name, sizeof(name), "cover-%zu", i);
+        note_worker(stopped, sizeof(stopped), app.cover_jobs[i].busy, name);
+    }
+    // Before the waits: if one of them hangs, the log shows what it waited for.
+    log_info("exit: stopping workers:%s", stopped[0] ? stopped : " none");
+    log_sync();
     if (app.update_checking) atomic_store(&app.update_check.cancelled, true);
     if (app.index_busy) atomic_store(&app.index_job.cancel, true);
     if (app.gallery_busy) atomic_store(&app.gallery_job.cancel, true);
@@ -3511,6 +3607,7 @@ int main(int argc, char **argv) {
         wait_for_thread(&app.trailer_thread);
         threadClose(&app.trailer_thread);
     }
+    log_info("exit: workers stopped");
     if (romfs_ready) romfsExit();
     bool update_installed = false;
     if (app.update_ready) {
@@ -3522,6 +3619,10 @@ int main(int argc, char **argv) {
             apply_update_worker(&update_installed);
         }
     }
+    if (app.update_ready)
+        log_info("exit: update %s, target %s", update_installed ? "applied" : "failed", app.update_target);
+    else
+        log_info("exit: no update");
     keep_console_awake(false);
     for (size_t i = 0; i < COVER_SLOTS; ++i) SDL_DestroyTexture(app.covers[i].texture);
     free_text_cache();
@@ -3560,5 +3661,7 @@ int main(int argc, char **argv) {
             consoleExit(NULL);
         }
     }
+    log_info("exit: session ends");
+    log_close();
     return 0;
 }

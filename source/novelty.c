@@ -1,12 +1,11 @@
 #define _GNU_SOURCE
 #include "novelty.h"
+#include "platform/safe_file.h"
 #include "storage.h"
 
-#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
 
 #define NOVELTY_PATH NXLOAD_APP_DIR "/catalog-added.bin"
 #define NOVELTY_BACKUP NOVELTY_PATH ".prev"
@@ -107,6 +106,18 @@ static bool reserve(NoveltyTracker *tracker, size_t count) {
     return true;
 }
 
+typedef struct {
+    const NoveltyHeader *header;
+    const NoveltyTracker *tracker;
+} NoveltyFile;
+
+static bool write_records(FILE *file, const void *context) {
+    const NoveltyFile *contents = context;
+    const NoveltyTracker *tracker = contents->tracker;
+    return fwrite(contents->header, sizeof(*contents->header), 1, file) == 1 &&
+        fwrite(tracker->records, sizeof(*tracker->records), tracker->count, file) == tracker->count;
+}
+
 static bool save_records(const NoveltyTracker *tracker) {
     if (!nxload_ensure_storage()) return false;
     NoveltyHeader header = {0};
@@ -115,31 +126,11 @@ static bool save_records(const NoveltyTracker *tracker) {
     header.initialized_sources = tracker->initialized_sources;
     header.next_order = tracker->next_order;
     header.checksum = checksum_records(tracker->records, tracker->count);
-    FILE *file = fopen(NOVELTY_TEMP, "wb");
-    bool ok = file && fwrite(&header, sizeof(header), 1, file) == 1 &&
-        fwrite(tracker->records, sizeof(*tracker->records), tracker->count, file) == tracker->count &&
-        !fflush(file) && !fsync(fileno(file));
-    if (file && fclose(file)) ok = false;
-    if (!ok) {
-        unlink(NOVELTY_TEMP);
-        return false;
-    }
-    bool backed_up = false;
-    if (!access(NOVELTY_PATH, F_OK)) {
-        unlink(NOVELTY_BACKUP);
-        if (rename(NOVELTY_PATH, NOVELTY_BACKUP)) {
-            unlink(NOVELTY_TEMP);
-            return false;
-        }
-        backed_up = true;
-    }
-    if (rename(NOVELTY_TEMP, NOVELTY_PATH)) {
-        if (backed_up) rename(NOVELTY_BACKUP, NOVELTY_PATH);
-        unlink(NOVELTY_TEMP);
-        return false;
-    }
-    unlink(NOVELTY_BACKUP);
-    return true;
+    static const SafeFilePolicy policy = {
+        .probe = SAFE_PROBE_ACCESS, .require_backup_unlink = false, .unlink_temp_if_open_fails = true,
+    };
+    NoveltyFile contents = {&header, tracker};
+    return safe_file_replace(NOVELTY_PATH, NOVELTY_TEMP, NOVELTY_BACKUP, &policy, write_records, &contents);
 }
 
 void novelty_load(NoveltyTracker *tracker) {

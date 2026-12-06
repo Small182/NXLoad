@@ -29,9 +29,9 @@ LIBS := $(NETWORK_LIBS) $(subst -larchive,$(ARCHIVE_LIB),$(PORT_LIBS)) -lGLESv2 
 ifeq ($(TOPDIR),$(CURDIR))
 export TOPDIR
 export OUTPUT := $(CURDIR)/$(TARGET)
-export VPATH := $(CURDIR)/source:$(CURDIR)/source/platform
+export VPATH := $(CURDIR)/source:$(CURDIR)/source/platform:$(CURDIR)/source/app:$(CURDIR)/source/ui
 export DEPSDIR := $(CURDIR)/build
-export INCLUDE := -I$(NXLOAD_NETWORK)/include -I$(PORTLIBS)/include -I$(LIBNX)/include -I$(PORTLIBS)/include/libxml2
+export INCLUDE := -I$(TOPDIR)/source -I$(NXLOAD_NETWORK)/include -I$(PORTLIBS)/include -I$(LIBNX)/include -I$(PORTLIBS)/include/libxml2
 export LIBPATHS := -L$(PORTLIBS)/lib -L$(LIBNX)/lib
 export NROFLAGS := --icon=$(TOPDIR)/icon.jpg --nacp=$(OUTPUT).nacp --romfsdir=$(TOPDIR)/romfs
 export LD := $(CC)

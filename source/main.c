@@ -8,6 +8,7 @@
 #include <dirent.h>
 #include <ctype.h>
 #include <inttypes.h>
+#include <malloc.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -3385,6 +3386,14 @@ static void log_start(void) {
     log_sync();
 }
 
+// The heap of newlib malloc. Under hbloader the whole heap is mapped at start,
+// so the process "used" size above barely moves; malloc's own numbers do.
+// fake_heap_start/end: the heap bounds (devkitPro libsysbase, no header).
+// __malloc_max_sbrked_mem: the most heap malloc has ever taken (newlib
+// mallocr.c, no header; mallinfo's usmblks is always 0).
+extern char *fake_heap_start, *fake_heap_end;
+extern unsigned long __malloc_max_sbrked_mem;
+
 // The memory of the process now (DEF-4: does NXLoad run out of it later).
 static void log_memory(const char *when) {
     u64 total = 0, used = 0;
@@ -3396,6 +3405,11 @@ static void log_memory(const char *when) {
     else
         log_error("memory %s: svcGetInfo total rc 0x%x, used rc 0x%x", when, (unsigned)total_result,
                   (unsigned)used_result);
+    struct mallinfo heap = mallinfo();
+    log_info("heap %s: size %llu MiB, in use %llu MiB, obtained %llu MiB, peak obtained %llu MiB", when,
+             (unsigned long long)((size_t)(fake_heap_end - fake_heap_start) >> 20),
+             (unsigned long long)(heap.uordblks >> 20), (unsigned long long)(heap.arena >> 20),
+             (unsigned long long)(__malloc_max_sbrked_mem >> 20));
 }
 
 static void log_result(const char *what, Result result) {

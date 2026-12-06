@@ -3423,6 +3423,40 @@ static void note_worker(char *list, size_t size, bool busy, const char *name) {
     if (busy && used < size) snprintf(list + used, size - used, " %s", name);
 }
 
+// Applet mode (DEF-4): started as a library applet (the album), NXLoad gets
+// about 100 MiB of heap and SDL cannot create its window. Until applet mode
+// is supported, NXLoad explains it and exits. Full mode is what Kefir Hub
+// shows without "[A]": an application or a system application.
+static bool full_memory_mode(void) {
+    AppletType type = appletGetAppletType();
+    return type == AppletType_Application || type == AppletType_SystemApplication;
+}
+
+// Shows the notice on the console and returns when + (or B) is pressed. The
+// text is English: the libnx console font is CP437, no Cyrillic. Its lines
+// fit the 80 columns of the default font.
+static void show_applet_notice(void) {
+    consoleInit(NULL);
+    fputs("NXLoad cannot run in applet mode (launched from the Album).\n"
+          "\n"
+          "Start Kefir Hub from its tile on the HOME menu,\n"
+          "or open any game while holding R,\n"
+          "and launch NXLoad from there.\n"
+          "\n"
+          "Press + to exit.\n",
+          stdout);
+    PadState pad;
+    padConfigureInput(1, HidNpadStyleSet_NpadStandard);
+    padInitializeDefault(&pad);
+    while (appletMainLoop()) {
+        padUpdate(&pad);
+        if (padGetButtonsDown(&pad) & (HidNpadButton_Plus | HidNpadButton_B)) break;
+        consoleUpdate(NULL);
+    }
+    consoleExit(NULL);
+    log_info("applet mode: notice closed");
+}
+
 int main(int argc, char **argv) {
     const char *self = argc > 0 && argv && argv[0] ? argv[0] : "";
     size_t self_len = strlen(self);
@@ -3435,6 +3469,15 @@ int main(int argc, char **argv) {
         snprintf(app.update_target, sizeof(app.update_target), "sdmc:%s", self);
     log_open();
     log_start();
+    if (!full_memory_mode()) {
+        // Nothing else is started and no file but the log is touched.
+        log_info("applet mode: showing the notice and exiting");
+        log_sync();
+        show_applet_notice();
+        log_info("exit: session ends");
+        log_close();
+        return 0;
+    }
     nx_tls_threading_init();
     Result romfs_result = romfsInit();
     bool romfs_ready = R_SUCCEEDED(romfs_result);

@@ -58,10 +58,11 @@ void log_open(void) {
     // log.4.txt. Shift them from the oldest on; rename() onto an existing
     // file fails on the Switch card, so the target is removed first. Errors
     // are ignored: a missing or stuck file only leaves a gap.
-    const char *sessions[LOG_KEEP_SESSIONS] = {
+    const char *sessions[] = {
         LOG_PATH, NXLOAD_APP_DIR "/log.1.txt", NXLOAD_APP_DIR "/log.2.txt", NXLOAD_APP_DIR "/log.3.txt",
         NXLOAD_APP_DIR "/log.4.txt",
     };
+    _Static_assert(sizeof(sessions) / sizeof(*sessions) == LOG_KEEP_SESSIONS, "one name per kept session");
     for (int i = LOG_KEEP_SESSIONS - 1; i > 0; --i) {
         unlink(sessions[i]);
         rename(sessions[i - 1], sessions[i]);

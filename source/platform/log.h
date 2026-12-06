@@ -4,8 +4,9 @@
 // Session log on the microSD card: NXLOAD_APP_DIR "/log.txt".
 //
 // log_open() keeps the LOG_KEEP_SESSIONS - 1 previous sessions as log.1.txt
-// (the last one) ... log.4.txt and starts a new log.txt. Each line is "[HH:MM:SS +S.mmms] LEVEL text": wall-clock time,
-// seconds since log_open(), level. INFO and ERROR are always written, DEBUG
+// (the last one) ... log.4.txt and starts a new log.txt. Each line is
+// "[HH:MM:SS +S.mmms] LEVEL text": wall-clock time, seconds since
+// log_open(), level. INFO and ERROR are always written, DEBUG
 // only when NXLOAD_APP_DIR "/debug.flag" exists at log_open(). A session
 // writes at most LOG_MAX_BYTES; past that one "log truncated" line and
 // nothing more. ERROR lines and log_close() are fsync'ed.

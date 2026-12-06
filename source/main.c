@@ -277,6 +277,11 @@ static void icon_circle(int x, int y, int radius, int thickness, SDL_Color color
     }
 }
 
+static void free_text_cache(void) {
+    for (size_t i = 0; i < TEXT_SLOTS; ++i)
+        if (text_cache[i].texture) SDL_DestroyTexture(text_cache[i].texture);
+}
+
 /* Controller legends share one visual vocabulary throughout NXLoad:
  * face buttons are round, shoulder/system buttons are boxed, D-pad inputs
  * have drawn arrows, and Minus is a deliberately thick standalone mark. */
@@ -3959,8 +3964,7 @@ int main(int argc, char **argv) {
     }
     keep_console_awake(false);
     for (size_t i = 0; i < COVER_SLOTS; ++i) SDL_DestroyTexture(app.covers[i].texture);
-    for (size_t i = 0; i < TEXT_SLOTS; ++i)
-        if (text_cache[i].texture) SDL_DestroyTexture(text_cache[i].texture);
+    free_text_cache();
     SDL_DestroyTexture(app.description);
     if (app.small) TTF_CloseFont(app.small);
     if (app.normal) TTF_CloseFont(app.normal);

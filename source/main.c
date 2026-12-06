@@ -24,6 +24,7 @@
 #include "storage.h"
 #include "settings.h"
 #include "novelty.h"
+#include "platform/keyboard.h"
 #include "platform/log.h"
 #include "platform/safe_file.h"
 #include "language.h"
@@ -1474,27 +1475,6 @@ static void select_file_action(const GameFile *file) {
     strcpy(request.id, file->id);
     strcpy(request.url, file->source == FILE_ROMSHQ_SIGNED ? app.game_sources[CATALOG_ROMSHQ].page : file->url);
     choose_transfer(&request);
-}
-
-static bool keyboard(char *out, size_t capacity, const char *title, const char *guide, const char *button) {
-    SwkbdConfig config;
-    if (R_FAILED(swkbdCreate(&config, 0))) return false;
-    swkbdConfigMakePresetDefault(&config);
-    swkbdConfigSetHeaderText(&config, tr(title));
-    swkbdConfigSetGuideText(&config, tr(guide));
-    swkbdConfigSetOkButtonText(&config, tr(button));
-    swkbdConfigSetInitialText(&config, out);
-    swkbdConfigSetStringLenMax(&config, capacity - 1);
-    char value[2048];
-    Result rc = swkbdShow(&config, value, capacity);
-    swkbdClose(&config);
-    if (R_FAILED(rc)) return false;
-    const char *start = value + strspn(value, " \t\r\n");
-    size_t length = strlen(start);
-    while (length && strchr(" \t\r\n", start[length - 1])) --length;
-    memcpy(out, start, length);
-    out[length] = 0;
-    return true;
 }
 
 static void open_downloads(void);

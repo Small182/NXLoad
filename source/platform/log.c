@@ -14,7 +14,6 @@
 #include "storage.h"
 
 #define LOG_PATH NXLOAD_APP_DIR "/log.txt"
-#define LOG_PREV_PATH NXLOAD_APP_DIR "/log.prev.txt"
 #define LOG_DEBUG_FLAG NXLOAD_APP_DIR "/debug.flag"
 #define LOG_LINE 1024
 
@@ -55,9 +54,18 @@ void log_open(void) {
     // start before that.
     mkdir(NXLOAD_SWITCH_DIR, 0777);
     mkdir(NXLOAD_APP_DIR, 0777);
-    // rename() onto an existing file fails on the Switch card: remove first.
-    unlink(LOG_PREV_PATH);
-    rename(LOG_PATH, LOG_PREV_PATH);
+    // Keep LOG_KEEP_SESSIONS sessions: log.txt and, older, log.1.txt ...
+    // log.4.txt. Shift them from the oldest on; rename() onto an existing
+    // file fails on the Switch card, so the target is removed first. Errors
+    // are ignored: a missing or stuck file only leaves a gap.
+    const char *sessions[LOG_KEEP_SESSIONS] = {
+        LOG_PATH, NXLOAD_APP_DIR "/log.1.txt", NXLOAD_APP_DIR "/log.2.txt", NXLOAD_APP_DIR "/log.3.txt",
+        NXLOAD_APP_DIR "/log.4.txt",
+    };
+    for (int i = LOG_KEEP_SESSIONS - 1; i > 0; --i) {
+        unlink(sessions[i]);
+        rename(sessions[i - 1], sessions[i]);
+    }
     file = fopen(LOG_PATH, "w");
     if (file) setvbuf(file, stream_buffer, _IOFBF, sizeof(stream_buffer));
     // The time zone is read now, not in the first log line.

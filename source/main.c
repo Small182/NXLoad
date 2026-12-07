@@ -25,6 +25,7 @@
 #include "settings.h"
 #include "novelty.h"
 #include "platform/keyboard.h"
+#include "platform/thread.h"
 #include "platform/log.h"
 #include "platform/safe_file.h"
 #include "language.h"
@@ -156,14 +157,6 @@ static void download_worker(void *arg) {
         xci_saved ? "Встановлено на microSD · XCI збережено" :
         job->delete_nsp ? "Встановлено на microSD · NSP видалено" : "Встановлено на microSD · NSP збережено";
     job->tls_detail[0] = 0;
-}
-
-static bool start_worker(Thread *thread, ThreadFunc function, void *arg) {
-    Result rc = threadCreate(thread, function, arg, NULL, 128 * 1024, WORKER_PRIORITY, -2);
-    if (R_FAILED(rc)) return false;
-    rc = threadStart(thread);
-    if (R_FAILED(rc)) threadClose(thread);
-    return R_SUCCEEDED(rc);
 }
 
 static void start_next_index(void) {
@@ -427,7 +420,6 @@ static bool cover_visible(const CoverJob *job) {
     return false;
 }
 
-static void wait_for_thread(Thread *thread);
 
 static void finish_cover(CoverJob *job) {
     wait_for_thread(&job->thread);
@@ -2792,7 +2784,7 @@ static void draw(void) {
     SDL_RenderPresent(app.renderer);
 }
 
-static void wait_for_thread(Thread *thread) {
+void wait_for_thread(Thread *thread) {
     if (app.close && app.update_ready) {
         while (waitSingle(waiterForThread(thread), UPDATE_SPINNER_FRAME_MS * UINT64_C(1000000)) ==
                KERNELRESULT(TimedOut))

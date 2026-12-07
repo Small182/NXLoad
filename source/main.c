@@ -35,6 +35,7 @@
 #include "app/app.h"
 #include "ui/draw.h"
 #include "ui/hints.h"
+#include "ui/widgets.h"
 #include "app/favorites.h"
 #include "app/queue_file.h"
 #include "app/grid.h"
@@ -119,18 +120,6 @@ static void draw_header(void) {
         rect(x + 3, y + 3, 11, 18, background);
         rect(x + 4, y + 20 - fill, 9, fill, white);
     }
-}
-
-static void row(size_t i, size_t cursor, int x, int y, int width, const char *label) {
-    if (i == cursor) {
-        rect(x, y, width, 42, selected);
-        rect(x, y, 3, 42, blue);
-    }
-    text(app.normal, label, x + 11, y + 8, width - 22, i == cursor ? white : gray);
-}
-
-static size_t first_visible(size_t selected_index, size_t rows) {
-    return selected_index < rows ? 0 : selected_index - rows + 1;
 }
 
 static size_t move(size_t current, size_t count, u64 buttons) {

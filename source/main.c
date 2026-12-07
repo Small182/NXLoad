@@ -41,6 +41,7 @@
 #include "app/queue_file.h"
 #include "app/grid.h"
 #include "app/view.h"
+#include "app/transfer_state.h"
 
 
 static pthread_mutex_t cover_cache_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -60,23 +61,6 @@ static void trailer_worker(void *arg) { load_game_trailers(arg); }
 static void index_worker(void *arg) { catalog_build_index(arg); }
 static void update_check_worker(void *arg) { check_update(arg); }
 
-static unsigned transfer_stage(void) {
-    if (atomic_load(&app.download.installing)) return 2;
-    if (atomic_load(&app.download.unpacking)) return 1;
-    return 0;
-}
-
-static bool network_download_active(void) {
-    return app.download_busy && transfer_stage() == 0;
-}
-
-// Installing NSP writes to the console, not the download network.
-// Keep one low-priority image request alive so game covers can load.
-static bool cover_install_active(void) {
-    return app.download_busy && transfer_stage() == 2 &&
-           !app.active_transfer.app_update;
-}
-
 static bool wake_download_screen(void);
 
 /* Only interactive + can request confirmation. The system can forcibly
@@ -93,15 +77,6 @@ static void request_exit(void) {
         atomic_store(&app.download.cancelled, true);
     }
     app.close = true;
-}
-
-static bool update_in_progress(void) {
-    return app.update_ready || (app.download_busy && app.active_transfer.app_update);
-}
-
-static bool update_waiting_for_install(void) {
-    return app.update_ready || (app.download_busy && app.active_transfer.app_update &&
-                               atomic_load(&app.download.update_received));
 }
 
 static void download_worker(void *arg) {

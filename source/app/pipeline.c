@@ -24,6 +24,7 @@ void download_worker(void *arg) {
     svcSetThreadPriority(threadGetCurHandle(), STORAGE_WORKER_PRIORITY);
     fsSetPriority(FsPriority_Low);
     bool archive_delete_failed = false, nsp_delete_failed = false, port_files_copied = false, xci_saved = false;
+    bool port_files_kept = false;
     if (job->local_unpack || archive_name(path) || archive_signature(path)) {
         UnpackedPackages packages = {0};
         const char *error = unpack_archive(job, path, NXLOAD_DOWNLOAD_DIR, &packages);
@@ -60,6 +61,7 @@ void download_worker(void *arg) {
         }
         archive_delete_failed = job->delete_rar && unlink(path) != 0;
         port_files_copied = packages.has_port_files;
+        port_files_kept = packages.kept != 0;
     } else if (job->install_after_download || job->local_install) {
         InstallFormat format = install_format(path);
         if (format == INSTALL_UNKNOWN) {
@@ -78,6 +80,7 @@ void download_worker(void *arg) {
     }
     job->result = archive_delete_failed || nsp_delete_failed ?
         "Встановлено на microSD · не всі файли вдалося видалити" :
+        port_files_kept ? "Порт встановлено · змінені тобою файли залишено" :
         port_files_copied ? "Порт встановлено · файли додано до папки switch" :
         xci_saved ? "Встановлено на microSD · XCI збережено" :
         job->delete_nsp ? "Встановлено на microSD · NSP видалено" : "Встановлено на microSD · NSP збережено";

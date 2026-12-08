@@ -1,6 +1,8 @@
 #define _GNU_SOURCE
 #include "unpack.h"
+#include "port_ledger.h"
 #include "storage.h"
+#include "platform/log.h"
 
 #include <archive.h>
 #include <archive_entry.h>
@@ -12,9 +14,9 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+#include <switch.h>
 #ifdef __SWITCH__
 #include <fcntl.h>
-#include <switch.h>
 #endif
 
 #define OUTPUT_PATH 320
@@ -22,9 +24,22 @@
 #define BACKUP_SUFFIX ".previous"
 #define BACKUP_PATH (OUTPUT_PATH + sizeof(BACKUP_SUFFIX))
 
+// What publication does with a port asset; decided by check_port_assets().
+typedef enum {
+    PORT_WRITE,   // the destination is absent
+    PORT_ADOPT,   // the destination already holds the staged bytes
+    PORT_REPLACE, // the destination is ours and unchanged since we wrote it
+    PORT_KEEP,    // the destination is ours but the user changed it
+} PortAction;
+
 typedef struct {
     char name[160], temporary[OUTPUT_PATH], destination[OUTPUT_PATH];
     bool published, backed_up;
+    // Port assets only: size and SHA-256 of the staged file, and the action.
+    uint64_t size;
+    unsigned char hash[PORT_LEDGER_HASH];
+    char key[PORT_LEDGER_KEY];
+    PortAction action;
 } ExtractedFile;
 
 typedef struct {
@@ -201,14 +216,57 @@ static void clean_outputs(ExtractedFile *outputs, size_t count, const char **err
     free(outputs);
 }
 
-static const char *publish_port_asset(ExtractedFile *output, FichierJob *job, unsigned char *buffer) {
+static bool hash_file(const char *path, uint64_t *size, unsigned char hash[PORT_LEDGER_HASH],
+                      unsigned char *buffer, atomic_bool *cancel) {
+    FILE *file = fopen(path, "rb");
+    if (!file) return false;
+    Sha256Context sha;
+    sha256ContextCreate(&sha);
+    uint64_t total = 0;
+    size_t bytes;
+    while (!atomic_load(cancel) && (bytes = fread(buffer, 1, COPY_BUFFER, file)) > 0) {
+        sha256ContextUpdate(&sha, buffer, bytes);
+        total += bytes;
+    }
+    bool ok = !ferror(file) && !atomic_load(cancel);
+    fclose(file);
+    if (ok) {
+        sha256ContextGetHash(&sha, hash);
+        *size = total;
+    }
+    return ok;
+}
+
+// The card file is the one the ledger recorded for this key.
+static bool owned_unchanged(const ExtractedFile *output, const PortLedgerEntry *record,
+                            unsigned char *buffer, atomic_bool *cancel, bool *io_error) {
+    uint64_t size;
+    unsigned char hash[PORT_LEDGER_HASH];
+    *io_error = !hash_file(output->destination, &size, hash, buffer, cancel);
+    return !*io_error && size == record->size && !memcmp(hash, record->hash, PORT_LEDGER_HASH);
+}
+
+#define PORT_FILES_MOVED "Файли в папці switch змінилися під час встановлення"
+
+static const char *publish_port_asset(ExtractedFile *output, FichierJob *job, unsigned char *buffer,
+                                      const PortLedger *ledger) {
     if (atomic_load(&job->cancelled)) return "Розпакування скасовано";
+    if (output->action == PORT_KEEP) return NULL;
     if (!port_parent_directories(output->destination)) return "Не вдалося створити папку для файлів порту";
+    // check_port_assets() decided from the card as it was; re-check it now.
     struct stat existing;
     if (!lstat(output->destination, &existing)) {
         if (!S_ISREG(existing.st_mode)) return "Шлях файлу порту зайнятий папкою або посиланням";
+        if (output->action == PORT_WRITE) return PORT_FILES_MOVED;
         if (same_output(output, buffer, &job->cancelled)) return NULL;
         if (atomic_load(&job->cancelled)) return "Розпакування скасовано";
+        if (output->action == PORT_ADOPT) return PORT_FILES_MOVED;
+        const PortLedgerEntry *record = port_ledger_find(ledger, output->key);
+        bool io_error = false;
+        if (!record || !owned_unchanged(output, record, buffer, &job->cancelled, &io_error)) {
+            if (atomic_load(&job->cancelled)) return "Розпакування скасовано";
+            return io_error ? "Не вдалося зберегти попередній файл порту" : PORT_FILES_MOVED;
+        }
 
         char backup[BACKUP_PATH];
         backup_path(backup, output);
@@ -216,14 +274,158 @@ static const char *publish_port_asset(ExtractedFile *output, FichierJob *job, un
         output->backed_up = true;
     } else if (errno != ENOENT) {
         return "Не вдалося скопіювати файл порту на microSD";
+    } else if (output->action != PORT_WRITE) {
+        return PORT_FILES_MOVED;
     }
     if (rename(output->temporary, output->destination)) return "Не вдалося скопіювати файл порту на microSD";
     output->published = true;
     return NULL;
 }
 
+// The rules a port archive must meet, on the path relative to switch/:
+// nothing under a first component that starts with '.' (.overlays,
+// .packages, ...) or is NXLoad's own folder, not NXLoad.nro itself.
+static bool forbidden_port_path(const char *relative) {
+    size_t first = strcspn(relative, "/");
+    return relative[0] == '.' || (first == 6 && !strncasecmp(relative, "nxload", 6)) ||
+           !strcasecmp(relative, "NXLoad.nro") || !strcasecmp(relative, "NXLoad.nro.new") ||
+           !strcasecmp(relative, "NXLoad.nro.bak");
+}
+
+// 1: a folder on the way to the destination is a file or a link; -1: lstat failed.
+static int port_parent_blocked(const char *destination) {
+    char path[OUTPUT_PATH];
+    snprintf(path, sizeof(path), "%s", destination);
+    for (char *p = strchr(path + sizeof(NXLOAD_SWITCH_DIR), '/'); p; p = strchr(p + 1, '/')) {
+        *p = 0;
+        struct stat info;
+        if (lstat(path, &info)) return errno == ENOENT ? 0 : -1;
+        if (!S_ISDIR(info.st_mode)) return 1;
+        *p = '/';
+    }
+    return 0;
+}
+
+static int compare_keys(const void *left, const void *right) {
+    const ExtractedFile *a = *(ExtractedFile *const *)left, *b = *(ExtractedFile *const *)right;
+    int order = strcmp(a->key, b->key);
+    return order ? order : (a < b ? -1 : a > b);
+}
+
+static int compare_key_to(const void *key, const void *element) {
+    return strcmp(key, (*(ExtractedFile *const *)element)->key);
+}
+
+static const char *refuse_port(FichierJob *job, const char *reason, const ExtractedFile *output) {
+    entry_detail(job, "SWITCH", output->destination);
+    log_info("port archive refused: %s", output->key);
+    return reason;
+}
+
+// Runs after staging and before anything is published, packages included,
+// and decides each port asset's action. A refusal publishes nothing.
+static const char *check_port_assets(FichierJob *job, PortAssets *assets, const PortLedger *ledger,
+                                     unsigned char *buffer) {
+    for (size_t i = 0; i < assets->count; ++i) {
+        ExtractedFile *output = &assets->files[i];
+        if (!port_ledger_key(output->destination + sizeof(NXLOAD_SWITCH_DIR), output->key))
+            return "Неприпустимий шлях файлу порту";
+        if (forbidden_port_path(output->key))
+            return refuse_port(job, "Порт не встановлено: архів пише в заборонене місце. Нічого не змінено.",
+                               output);
+    }
+
+    // Two entries for one file on FAT (case and '\\' folded; non-ASCII
+    // letters are not folded, so those pairs are not caught here), or one
+    // entry's path is a folder on the way to another's.
+    ExtractedFile **sorted = malloc(assets->count * sizeof(*sorted));
+    if (!sorted) return "Не вдалося підготувати розархіватор";
+    for (size_t i = 0; i < assets->count; ++i) sorted[i] = &assets->files[i];
+    qsort(sorted, assets->count, sizeof(*sorted), compare_keys);
+    ExtractedFile *repeated = NULL;
+    for (size_t i = 1; i < assets->count; ++i)
+        if (!strcmp(sorted[i - 1]->key, sorted[i]->key) && (!repeated || sorted[i] < repeated))
+            repeated = sorted[i];
+    for (size_t i = 0; i < assets->count; ++i) {
+        char prefix[PORT_LEDGER_KEY];
+        snprintf(prefix, sizeof(prefix), "%s", sorted[i]->key);
+        for (char *slash = strchr(prefix, '/'); slash; slash = strchr(slash + 1, '/')) {
+            *slash = 0;
+            ExtractedFile **file = bsearch(prefix, sorted, assets->count, sizeof(*sorted), compare_key_to);
+            *slash = '/';
+            if (!file) continue;
+            ExtractedFile *later = *file > sorted[i] ? *file : sorted[i];
+            if (!repeated || later < repeated) repeated = later;
+        }
+    }
+    free(sorted);
+    if (repeated)
+        return refuse_port(job, "Порт не встановлено: архів двічі пише той самий файл. Нічого не змінено.",
+                           repeated);
+
+    for (size_t i = 0; i < assets->count; ++i) {
+        ExtractedFile *output = &assets->files[i];
+        int blocked = port_parent_blocked(output->destination);
+        if (blocked < 0) {
+            entry_detail(job, "SWITCH", output->destination);
+            return "Не вдалося створити папку для файлів порту";
+        }
+        if (blocked)
+            return refuse_port(job, "Порт не встановлено: на місці папки порту є файл або посилання. "
+                                    "Нічого не змінено.", output);
+    }
+
+    for (size_t i = 0; i < assets->count; ++i) {
+        ExtractedFile *output = &assets->files[i];
+        struct stat existing;
+        if (lstat(output->destination, &existing)) {
+            if (errno != ENOENT) {
+                entry_detail(job, "SWITCH", output->destination);
+                return "Не вдалося скопіювати файл порту на microSD";
+            }
+            output->action = PORT_WRITE;
+            continue;
+        }
+        if (S_ISREG(existing.st_mode) && same_output(output, buffer, &job->cancelled)) {
+            output->action = PORT_ADOPT;
+            continue;
+        }
+        if (atomic_load(&job->cancelled)) return "Розпакування скасовано";
+        const PortLedgerEntry *record = S_ISREG(existing.st_mode) ? port_ledger_find(ledger, output->key) : NULL;
+        if (!record)
+            return refuse_port(job, "Порт не встановлено: файл уже є і не належить цьому порту. "
+                                    "Нічого не змінено.", output);
+        bool io_error = false;
+        output->action = owned_unchanged(output, record, buffer, &job->cancelled, &io_error) ?
+            PORT_REPLACE : PORT_KEEP;
+        if (atomic_load(&job->cancelled)) return "Розпакування скасовано";
+        if (io_error) {
+            entry_detail(job, "SWITCH", output->destination);
+            return "Не вдалося зберегти попередній файл порту";
+        }
+    }
+    return NULL;
+}
+
+// After a successful publication: what the archive now owns. A failure only
+// logs: the files are in place, a later update may be refused once.
+static size_t record_port_assets(const PortAssets *assets, PortLedger *ledger) {
+    size_t kept = 0;
+    bool ok = true;
+    for (size_t i = 0; i < assets->count; ++i) {
+        const ExtractedFile *output = &assets->files[i];
+        if (output->action == PORT_KEEP) ++kept;
+        else ok = port_ledger_set(ledger, output->key, output->size, output->hash) && ok;
+    }
+    if (!ok || !port_ledger_save(ledger))
+        log_error("port ledger not saved: %zu entries", ledger->count);
+    if (kept) log_info("port installed, kept %zu files changed by the user", kept);
+    return kept;
+}
+
+// With `sha` the SHA-256 of what is written goes to output->hash (port assets).
 static const char *write_entry(struct archive *reader, FichierJob *job, ExtractedFile *output,
-                               uint64_t size, unsigned char *buffer) {
+                               uint64_t size, unsigned char *buffer, Sha256Context *sha) {
     int fd = mkstemp(output->temporary);
     if (fd < 0) {
         output->temporary[0] = 0;
@@ -258,6 +460,7 @@ static const char *write_entry(struct archive *reader, FichierJob *job, Extracte
             error = nxload_storage_error(errno, "Помилка запису під час розпакування");
             break;
         }
+        if (sha) sha256ContextUpdate(sha, buffer, (size_t)bytes);
         written += (uint64_t)bytes;
         atomic_fetch_add(&job->received, (uint64_t)bytes);
 #ifdef __SWITCH__
@@ -268,6 +471,10 @@ static const char *write_entry(struct archive *reader, FichierJob *job, Extracte
     if (!error && written != size) error = "Пакет в архіві неповний";
     if (fclose(file) != 0 && !error)
         error = nxload_storage_error(errno, "Не вдалося зберегти розпакований пакет");
+    if (sha && !error) {
+        sha256ContextGetHash(sha, output->hash);
+        output->size = written;
+    }
     return error;
 }
 
@@ -294,13 +501,14 @@ static const char *check_archive_entry(struct archive_entry *entry, bool allow_e
 }
 
 static const char *stage_entry(struct archive *reader, FichierJob *job, ExtractedFile *output,
-                               const char *staging, uint64_t size, unsigned char *buffer) {
+                               const char *staging, uint64_t size, unsigned char *buffer,
+                               Sha256Context *sha) {
     int n = snprintf(output->temporary, sizeof(output->temporary), "%s/file-XXXXXX", staging);
     if (n <= 0 || (size_t)n >= sizeof(output->temporary)) {
         output->temporary[0] = 0;
         return "Шлях до microSD задовгий";
     }
-    return write_entry(reader, job, output, size, buffer);
+    return write_entry(reader, job, output, size, buffer, sha);
 }
 
 static const char *stage_port_asset(struct archive *reader, FichierJob *job, PortAssets *assets,
@@ -317,7 +525,9 @@ static const char *stage_port_asset(struct archive *reader, FichierJob *job, Por
     ExtractedFile *output = &assets->files[assets->count++];
     *output = (ExtractedFile){0};
     if (!port_destination(path, relative, output->destination)) return "Неприпустимий шлях файлу порту";
-    return stage_entry(reader, job, output, staging, size, buffer);
+    Sha256Context sha;
+    sha256ContextCreate(&sha);
+    return stage_entry(reader, job, output, staging, size, buffer, &sha);
 }
 
 static const char *unpack_port_7z(FichierJob *job, const char *path, const char *staging,
@@ -400,6 +610,8 @@ const char *unpack_archive(FichierJob *job, const char *path, const char *direct
     bool has_port_files = false;
     char staging[OUTPUT_PATH];
     bool staged = false;
+    PortLedger ledger = {0};
+    size_t kept = 0;
     if (!reader || !outputs || !buffer) goto done;
     if (archive_read_support_format_rar(reader) != ARCHIVE_OK ||
         archive_read_support_format_rar5(reader) != ARCHIVE_OK ||
@@ -447,7 +659,7 @@ const char *unpack_archive(FichierJob *job, const char *path, const char *direct
         uint64_t size = (uint64_t)archive_entry_size(entry);
         if (port_archive) {
             ExtractedFile nested = {0};
-            error = stage_entry(reader, job, &nested, staging, size, buffer);
+            error = stage_entry(reader, job, &nested, staging, size, buffer, NULL);
             if (!error) error = unpack_port_7z(job, nested.temporary, staging, &assets, buffer);
             if (nested.temporary[0] && unlink(nested.temporary) && !error)
                 error = "Не вдалося прибрати тимчасовий файл порту";
@@ -482,7 +694,7 @@ const char *unpack_archive(FichierJob *job, const char *path, const char *direct
             if (!strcasecmp(outputs[i].name, output->name)) error = "В архіві повторюється назва пакета";
         if (error) break;
         ++count;
-        error = stage_entry(reader, job, output, staging, size, buffer);
+        error = stage_entry(reader, job, output, staging, size, buffer, NULL);
         if (error && !archive_error_string(reader)) entry_detail(job, "ARCHIVE", path_in_archive);
         if (error) break;
     }
@@ -493,6 +705,10 @@ const char *unpack_archive(FichierJob *job, const char *path, const char *direct
         const char *ext = strrchr(outputs[i].name, '.');
         if (strcasecmp(ext, ".nsp") && strcasecmp(ext, ".xci"))
             error = "Для встановлення порту потрібен пакет NSP або XCI";
+    }
+    if (!error && assets.count) {
+        error = port_ledger_load(&ledger) ? check_port_assets(job, &assets, &ledger, buffer) :
+                                            "Не вдалося підготувати розархіватор";
     }
     for (size_t i = 0; !error && i < count; ++i) {
         ExtractedFile *output = &outputs[i];
@@ -508,10 +724,11 @@ const char *unpack_archive(FichierJob *job, const char *path, const char *direct
     if (!error && assets.count) atomic_store(&job->copying_port_files, true);
     for (size_t i = 0; !error && i < assets.count; ++i) {
         ExtractedFile *output = &assets.files[i];
-        error = publish_port_asset(output, job, buffer);
+        error = publish_port_asset(output, job, buffer, &ledger);
         if (error) entry_detail(job, "SWITCH", output->destination);
     }
     if (atomic_load(&job->cancelled)) error = "Розпакування скасовано";
+    if (!error && assets.count) kept = record_port_assets(&assets, &ledger);
 
 done:
     if (reader) {
@@ -524,12 +741,14 @@ done:
     if (packages && !error) {
         packages->count = count;
         packages->has_port_files = has_port_files;
+        packages->kept = kept;
         for (size_t i = 0; i < count; ++i)
             strcpy(packages->paths[i], outputs[i].destination);
     }
     clean_outputs(assets.files, assets.count, &error, job);
     clean_outputs(outputs, count, &error, job);
     if (staged) rmdir(staging);
+    port_ledger_free(&ledger);
     atomic_store(&job->copying_port_files, false);
     free(buffer);
     return error;

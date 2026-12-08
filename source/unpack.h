@@ -13,6 +13,7 @@ typedef struct {
     char paths[ARCHIVE_PACKAGE_LIMIT][320];
     size_t count;
     bool has_port_files;
+    size_t kept; // port files left in place because the user changed them
 } UnpackedPackages;
 
 const char *unpack_archive(FichierJob *job, const char *path, const char *directory,

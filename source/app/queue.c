@@ -3,6 +3,7 @@
 
 #include <string.h>
 
+#include "app/pipeline.h"
 #include "app/queue_file.h"
 #include "platform/thread.h"
 

@@ -4,6 +4,7 @@
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <string.h>
 
 #define FICHIER_INPUT_CAPACITY 256
 #define DLARCHIVE_ID_CAPACITY 64
@@ -50,5 +51,14 @@ typedef struct {
 
 void fichier_download(FichierJob *job);
 void fichier_discard_partial(const char *url, const char *id);
+
+/* The result fichier_download sets when the file is complete on the card; the
+ * worker unpacks and installs only after it, and the screen shows "saved". */
+#define FICHIER_RESULT_SAVED "Download saved"
+
+static inline bool fichier_job_saved(const FichierJob *job)
+{
+    return !strcmp(job->result, FICHIER_RESULT_SAVED);
+}
 
 #endif

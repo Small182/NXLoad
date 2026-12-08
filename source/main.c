@@ -91,7 +91,7 @@ void download_worker(void *arg) {
     }
     if (!job->local_unpack && !job->local_install) {
         fichier_download(job);
-        if (atomic_load(&job->cancelled) || strcmp(job->result, "Download saved")) return;
+        if (atomic_load(&job->cancelled) || !fichier_job_saved(job)) return;
         if (job->homebrew_port && !job->install_after_download) return;
         path = job->path;
     }
@@ -1818,7 +1818,7 @@ static void draw_downloads(void) {
             snprintf(line, sizeof(line), tr("%.1f МіБ  ·  %.1f МіБ/с"), have / 1048576.0, app.speed / 1048576.0);
         } else if (app.download_busy) {
             strcpy(line, app.active_transfer.app_update ? "Отримання файлу оновлення…" : "Запит адреси файлу…");
-        } else if (!strcmp(app.download.result, "Download saved")) {
+        } else if (fichier_job_saved(&app.download)) {
             snprintf(line, sizeof(line), tr("Збережено · %.1f МіБ · середня %.1f МіБ/с"),
                      have / 1048576.0, app.download.avg_speed / 1048576.0);
         } else if (atomic_load(&app.download.installing) || atomic_load(&app.download.unpacking) ||

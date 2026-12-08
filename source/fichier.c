@@ -356,7 +356,7 @@ static bool parallel_download(Transfer *t, const char *url, const char *referer)
         if (!rename(t->partial, job->path)) {
             fichier_discard_partial(job->url,
                                     job->dlarchive_id ? job->dlarchive_id : job->romshq_id);
-            job->result = "Download saved";
+            job->result = FICHIER_RESULT_SAVED;
             job->tls_detail[0] = 0;
             return true;
         }
@@ -954,7 +954,7 @@ void fichier_download(FichierJob *job) {
             t.write_buffer = NULL;
             if (code == CURLE_OK && closed && !atomic_load(&job->cancelled)) {
                 if (!rename(t.partial, job->path)) {
-                    job->result = "Download saved";
+                    job->result = FICHIER_RESULT_SAVED;
                     job->tls_detail[0] = 0;
                     goto done;
                 }

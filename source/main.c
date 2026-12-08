@@ -521,7 +521,7 @@ static void restore_update_parked_download(void) {
     app.speed = 0;
 }
 
-static void finish_jobs(void) {
+static void finish_update_check(void) {
     if (app.update_checking && R_SUCCEEDED(waitSingle(waiterForThread(&app.update_thread), 0))) {
         threadWaitForExit(&app.update_thread);
         threadClose(&app.update_thread);
@@ -532,6 +532,9 @@ static void finish_jobs(void) {
                  app.update_check.error ? app.update_check.error : app.update_offered ?
                  "Доступне оновлення NXLoad" : "Вже встановлено актуальну збірку NXLoad");
     }
+}
+
+static void finish_catalog_jobs(void) {
     for (unsigned source = 0; source < CATALOG_SOURCE_COUNT; ++source) {
         Thread *thread = &app.catalog_thread[source];
         if (!app.catalog_busy[source] || R_FAILED(waitSingle(waiterForThread(thread), 0))) continue;
@@ -565,6 +568,9 @@ static void finish_jobs(void) {
                 update_description();
         }
     }
+}
+
+static void finish_download(void) {
     if (app.download_busy && R_SUCCEEDED(waitSingle(waiterForThread(&app.download_thread), 0))) {
         threadWaitForExit(&app.download_thread);
         threadClose(&app.download_thread);
@@ -603,6 +609,9 @@ static void finish_jobs(void) {
         if (app.queue_count && !finished_update)
             snprintf(app.notice, sizeof(app.notice), tr("Попереднє: %.170s"), tr(app.download.result));
     }
+}
+
+static void update_download_speed(void) {
     if (app.download_busy) {
         unsigned stage = transfer_stage();
         uint64_t now = SDL_GetTicks64();
@@ -622,12 +631,26 @@ static void finish_jobs(void) {
             app.speed_time = now;
         }
     }
+}
+
+static void continue_queue(void) {
     if (!app.download_busy) {
         // Install the staged updater before processing any queued downloads.
         // Their original order and paused state are already saved on microSD.
         if (app.update_ready) app.close = true;
         else if (!app.download_paused && app.queue_count) launch_next_transfer();
     }
+}
+
+static void finish_jobs(void) {
+    // Order matters: a finished download clears download_busy, so the speed
+    // update skips that frame and the queue starts the next transfer (or
+    // closes for a staged update) in the same frame.
+    finish_update_check();
+    finish_catalog_jobs();
+    finish_download();
+    update_download_speed();
+    continue_queue();
 }
 
 static void remove_queued(size_t index) {

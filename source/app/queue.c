@@ -3,8 +3,11 @@
 
 #include <string.h>
 
+#include "language.h"
 #include "app/pipeline.h"
 #include "app/queue_file.h"
+#include "app/saved.h"
+#include "app/update_flow.h"
 #include "platform/thread.h"
 
 static void launch_next_transfer(void);
@@ -106,4 +109,45 @@ void choose_transfer(const DownloadRequest *request) {
     app.draft_transfer = *request;
     app.download_choice = app.settings.install_default ? 1 : 0;
     app.choose_download = true;
+}
+
+void finish_download(void) {
+    if (app.download_busy && R_SUCCEEDED(waitSingle(waiterForThread(&app.download_thread), 0))) {
+        threadWaitForExit(&app.download_thread);
+        threadClose(&app.download_thread);
+        app.download_busy = false;
+        app.download_finished = true;
+        // If the operation has already finished, there is nothing left to interrupt.
+        app.confirm_exit = false;
+        bool finished_update = app.active_transfer.app_update;
+        app.download_paused = (atomic_load(&app.download.pause_requested) ||
+                               app.download.resume_blocked) &&
+                              !app.active_transfer.app_update;
+        app.header_status_at = 0;
+        if (app.download_paused) {
+            app.speed = 0;
+            if (atomic_load(&app.download.pause_requested))
+                app.download.result = "Download paused";
+        }
+        if (app.download.update_staged) {
+            app.update_ready = true;
+            strcpy(app.staged_update_sha, app.active_transfer.update.sha);
+        }
+        if (app.active_transfer.app_update) {
+            snprintf(app.update_notice, sizeof(app.update_notice), "%s", tr(app.download.result));
+            if (app.update_parked_download) {
+                const bool failed = !app.download.update_staged;
+                restore_update_parked_download();
+                if (failed)
+                    snprintf(app.notice, sizeof(app.notice), "%s", app.update_notice);
+            }
+        }
+        if (!save_download_queue())
+            strcpy(app.notice, "Не вдалося зберегти чергу завантажень");
+        if (app.download.dbi_file[0] && !atomic_load(&app.download.cancelled))
+            offer_installer(app.download.dbi_file, app.download.result);
+        refresh_saved();
+        if (app.queue_count && !finished_update)
+            snprintf(app.notice, sizeof(app.notice), tr("Попереднє: %.170s"), tr(app.download.result));
+    }
 }

@@ -48,6 +48,7 @@
 #include "app/game_page.h"
 #include "app/queue.h"
 #include "app/saved.h"
+#include "app/update_flow.h"
 
 
 static const u64 up_buttons = HidNpadButton_Up | HidNpadButton_StickLUp;
@@ -61,7 +62,6 @@ static size_t move(size_t current, size_t count, u64 buttons) {
 }
 
 static void index_worker(void *arg) { catalog_build_index(arg); }
-static void update_check_worker(void *arg) { check_update(arg); }
 
 
 /* Only interactive + can request confirmation. The system can forcibly
@@ -212,110 +212,6 @@ static void pump_index(void) {
     strcpy(app.index_notice[job->source], job->error);
 }
 
-static void offer_installer(const char *filename, const char *reason) {
-    if (app.confirm_install) return;
-    snprintf(app.installer_file, sizeof(app.installer_file), "%s", filename);
-    snprintf(app.installer_reason, sizeof(app.installer_reason), "%s", reason ? tr(reason) : "");
-    app.installer_error = NULL;
-    app.confirm_install = true;
-}
-
-/* Keep a paused download intact when updating NXLoad. The update worker
- * temporarily uses the single download thread, while the paused request
- * remains first in the persisted queue. */
-static void restore_update_parked_download(void) {
-    if (!app.update_parked_download || !app.queue_count) return;
-    app.active_transfer = app.queue[0];
-    --app.queue_count;
-    if (app.queue_count)
-        memmove(&app.queue[0], &app.queue[1],
-                app.queue_count * sizeof(app.queue[0]));
-    app.update_parked_download = false;
-    app.download_busy = false;
-    app.download_paused = true;
-    app.download_finished = true;
-    atomic_store(&app.download.received, app.update_parked_received);
-    atomic_store(&app.download.total, app.update_parked_total);
-    app.download.result = "Download paused";
-    app.speed = 0;
-}
-
-static void finish_update_check(void) {
-    if (app.update_checking && R_SUCCEEDED(waitSingle(waiterForThread(&app.update_thread), 0))) {
-        threadWaitForExit(&app.update_thread);
-        threadClose(&app.update_thread);
-        app.update_checking = false;
-        app.update_offered = app.update_check.build.id[0] != 0;
-        app.update_details_open = false;
-        snprintf(app.update_notice, sizeof(app.update_notice), "%s",
-                 app.update_check.error ? app.update_check.error : app.update_offered ?
-                 "Доступне оновлення NXLoad" : "Вже встановлено актуальну збірку NXLoad");
-    }
-}
-
-static void finish_download(void) {
-    if (app.download_busy && R_SUCCEEDED(waitSingle(waiterForThread(&app.download_thread), 0))) {
-        threadWaitForExit(&app.download_thread);
-        threadClose(&app.download_thread);
-        app.download_busy = false;
-        app.download_finished = true;
-        // If the operation has already finished, there is nothing left to interrupt.
-        app.confirm_exit = false;
-        bool finished_update = app.active_transfer.app_update;
-        app.download_paused = (atomic_load(&app.download.pause_requested) ||
-                               app.download.resume_blocked) &&
-                              !app.active_transfer.app_update;
-        app.header_status_at = 0;
-        if (app.download_paused) {
-            app.speed = 0;
-            if (atomic_load(&app.download.pause_requested))
-                app.download.result = "Download paused";
-        }
-        if (app.download.update_staged) {
-            app.update_ready = true;
-            strcpy(app.staged_update_sha, app.active_transfer.update.sha);
-        }
-        if (app.active_transfer.app_update) {
-            snprintf(app.update_notice, sizeof(app.update_notice), "%s", tr(app.download.result));
-            if (app.update_parked_download) {
-                const bool failed = !app.download.update_staged;
-                restore_update_parked_download();
-                if (failed)
-                    snprintf(app.notice, sizeof(app.notice), "%s", app.update_notice);
-            }
-        }
-        if (!save_download_queue())
-            strcpy(app.notice, "Не вдалося зберегти чергу завантажень");
-        if (app.download.dbi_file[0] && !atomic_load(&app.download.cancelled))
-            offer_installer(app.download.dbi_file, app.download.result);
-        refresh_saved();
-        if (app.queue_count && !finished_update)
-            snprintf(app.notice, sizeof(app.notice), tr("Попереднє: %.170s"), tr(app.download.result));
-    }
-}
-
-static void update_download_speed(void) {
-    if (app.download_busy) {
-        unsigned stage = transfer_stage();
-        uint64_t now = SDL_GetTicks64();
-        // Restored bytes count toward progress, not the current transfer speed.
-        // For unpack/install stages keep the existing progress-based estimator.
-        uint64_t bytes = atomic_load(stage == 0 ? &app.download.transferred :
-                                     &app.download.received);
-        if (stage != app.speed_stage || bytes < app.previous_bytes) {
-            app.speed = 0;
-            app.speed_stage = stage;
-            app.previous_bytes = bytes;
-            app.speed_time = now;
-        } else if (now - app.speed_time >= 500) {
-            double sample = (bytes - app.previous_bytes) * 1000.0 / (now - app.speed_time);
-            app.speed = sample && app.speed ? 0.7 * app.speed + 0.3 * sample : sample;
-            app.previous_bytes = bytes;
-            app.speed_time = now;
-        }
-    }
-}
-
 static void finish_jobs(void) {
     // Order matters: a finished download clears download_busy, so the speed
     // update skips that frame and the queue starts the next transfer (or
@@ -337,23 +233,6 @@ static void select_file_action(const GameFile *file) {
     strcpy(request.id, file->id);
     strcpy(request.url, file->source == FILE_ROMSHQ_SIGNED ? app.game_sources[CATALOG_ROMSHQ].page : file->url);
     choose_transfer(&request);
-}
-
-static void open_downloads(void);
-
-static void start_update_check(bool manual) {
-    if (app.update_ready || app.update_checking || app.update_offered ||
-        (app.download_busy && app.active_transfer.app_update)) return;
-    for (size_t i = 0; i < app.queue_count; ++i)
-        if (app.queue[i].app_update) return;
-    if (!app.update_target[0] || access(app.update_target, R_OK)) {
-        if (manual) strcpy(app.update_notice, "Для оновлення запусти NXLoad.nro з microSD");
-        return;
-    }
-    atomic_init(&app.update_check.cancelled, false);
-    app.update_checking = start_worker(&app.update_thread, update_check_worker, &app.update_check);
-    strcpy(app.update_notice, app.update_checking ? "Перевірка оновлення NXLoad…" :
-           "Не вдалося запустити перевірку оновлення");
 }
 
 static bool update_dialog_visible(void) {
@@ -403,58 +282,6 @@ static bool scroll_update_details(int lines) {
     int maximum = SDL_max(0, app.update_line_count - UPDATE_NOTES_ROWS);
     app.update_details_scroll = SDL_clamp(previous + lines, 0, maximum);
     return previous != app.update_details_scroll;
-}
-
-static void respond_to_update(bool install) {
-    app.update_offered = false;
-    app.update_details_open = false;
-    if (!install) {
-        app.update_notice[0] = 0;
-        return;
-    }
-    if (app.queue_count == DOWNLOAD_QUEUE_LIMIT) {
-        strcpy(app.update_notice, "Черга заповнена. Перевір оновлення пізніше.");
-        return;
-    }
-    DownloadRequest request = {.name = "Оновлення NXLoad", .app_update = true,
-                               .update = app.update_check.build};
-    strcpy(request.url, app.update_target);
-    if (app.download_paused && !app.download_busy) {
-        // A paused download must not stall an accepted application update.
-        // Park it at the front of the queue without touching its .part files.
-        app.update_parked_received = atomic_load(&app.download.received);
-        app.update_parked_total = atomic_load(&app.download.total);
-        if (app.queue_count)
-            memmove(&app.queue[1], &app.queue[0],
-                    app.queue_count * sizeof(app.queue[0]));
-        app.queue[0] = app.active_transfer;
-        ++app.queue_count;
-        app.update_parked_download = true;
-        app.download_paused = false;
-        app.active_transfer = request;
-        start_active_transfer();
-        if (!app.download_busy) {
-            snprintf(app.update_notice, sizeof(app.update_notice), "%s",
-                     tr(app.download.result));
-            restore_update_parked_download();
-            save_download_queue();
-            snprintf(app.notice, sizeof(app.notice), "%s", app.update_notice);
-        } else {
-            strcpy(app.update_notice, "Завантаження оновлення NXLoad…");
-        }
-        app.settings_open = false;
-        open_downloads();
-        return;
-    }
-    const char *message = enqueue_transfer(&request);
-    if (app.download_busy || *message) {
-        app.settings_open = false;
-        open_downloads();
-        snprintf(app.update_notice, sizeof(app.update_notice), "%s",
-                 *message ? tr(message) : "Завантаження оновлення NXLoad…");
-        if (*message)
-            snprintf(app.notice, sizeof(app.notice), "%s", tr(message));
-    }
 }
 
 static void pump_daily_checks(uint64_t ticks) {
@@ -660,7 +487,7 @@ static void move_in_library(u64 buttons) {
 
 static void input(u64 buttons);
 
-static void open_downloads(void) {
+void open_downloads(void) {
     if (app.screen == DOWNLOADS) return;
     if (!app.download_busy) refresh_saved();
     app.notice[0] = 0;

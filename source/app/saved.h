@@ -14,4 +14,7 @@ void refresh_saved(void);
 void start_saved(const char *file, bool unpack);
 void delete_saved_file(void);
 
+/* The installer offer for a finished package (split out of main.c in B7). */
+void offer_installer(const char *filename, const char *reason);
+
 #endif

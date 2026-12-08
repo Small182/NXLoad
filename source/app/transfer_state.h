@@ -13,4 +13,8 @@ bool cover_install_active(void);
 bool update_in_progress(void);
 bool update_waiting_for_install(void);
 
+/* The transfer speed shown, sampled every half second (split out of main.c
+ * in B7). */
+void update_download_speed(void);
+
 #endif

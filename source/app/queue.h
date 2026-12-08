@@ -13,4 +13,9 @@ void start_active_transfer(void);
 const char *enqueue_transfer(const DownloadRequest *request);
 void choose_transfer(const DownloadRequest *request);
 
+/* When the transfer's worker ends (split out of main.c in B7): its result (a
+ * staged update, a parked download put back, the installer offer), then the
+ * queue saved. */
+void finish_download(void);
+
 #endif

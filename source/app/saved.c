@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 #include "install.h"
+#include "language.h"
 #include "storage.h"
 #include "unpack.h"
 #include "app/queue.h"
@@ -84,4 +85,12 @@ void delete_saved_file(void) {
         save_download_queue();
     }
     app.delete_file[0] = 0;
+}
+
+void offer_installer(const char *filename, const char *reason) {
+    if (app.confirm_install) return;
+    snprintf(app.installer_file, sizeof(app.installer_file), "%s", filename);
+    snprintf(app.installer_reason, sizeof(app.installer_reason), "%s", reason ? tr(reason) : "");
+    app.installer_error = NULL;
+    app.confirm_install = true;
 }

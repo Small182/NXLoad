@@ -46,6 +46,8 @@
 #include "app/power.h"
 #include "app/covers.h"
 #include "app/game_page.h"
+#include "app/queue.h"
+#include "app/saved.h"
 
 
 static const u64 up_buttons = HidNpadButton_Up | HidNpadButton_StickLUp;
@@ -78,7 +80,7 @@ static void request_exit(void) {
     app.close = true;
 }
 
-static void download_worker(void *arg) {
+void download_worker(void *arg) {
     FichierJob *job = arg;
     const char *path = job->url;
     if (job->app_update) {
@@ -209,45 +211,6 @@ void update_description(void) {
     SDL_FreeSurface(paragraph);
 }
 
-static int file_compare(const void *a, const void *b) {
-    return strcasecmp(((const SavedFile *)a)->file, ((const SavedFile *)b)->file);
-}
-
-static bool saved_archive(const char *name) {
-    if (archive_name(name)) return true;
-    char path[320];
-    int bytes = snprintf(path, sizeof(path), NXLOAD_DOWNLOAD_DIR "/%s", name);
-    return bytes > 0 && (size_t)bytes < sizeof(path) && archive_signature(path);
-}
-
-static bool saved_installable(const char *name) {
-    const char *ext = strrchr(name, '.');
-    if (ext && (!strcasecmp(ext, ".nsp") || !strcasecmp(ext, ".xci"))) return true;
-    if (!ext || strcasecmp(ext, ".bin")) return false;
-    char path[320];
-    int bytes = snprintf(path, sizeof(path), NXLOAD_DOWNLOAD_DIR "/%s", name);
-    return bytes > 0 && (size_t)bytes < sizeof(path) && install_format(path) != INSTALL_UNKNOWN;
-}
-
-static void refresh_saved(void) {
-    app.saved_count = 0;
-    DIR *dir = opendir(NXLOAD_DOWNLOAD_DIR);
-    if (dir) {
-        struct dirent *entry;
-        while ((entry = readdir(dir)) && app.saved_count < HISTORY_LIMIT) {
-            size_t n = strlen(entry->d_name);
-            const char *ext = strrchr(entry->d_name, '.');
-            if (n < sizeof(app.saved[0].file) && (package_name(entry->d_name) || archive_name(entry->d_name) ||
-                (ext && !strcasecmp(ext, ".bin") && (saved_archive(entry->d_name) || saved_installable(entry->d_name))))) {
-                strcpy(app.saved[app.saved_count++].file, entry->d_name);
-            }
-        }
-        closedir(dir);
-    }
-    qsort(app.saved, app.saved_count, sizeof(app.saved[0]), file_compare);
-    if (app.saved_index >= app.saved_count) app.saved_index = 0;
-}
-
 static void refresh_novelty_scores(void) {
     for (size_t i = 0; i < app.entry_count; ++i)
         app.novelty_scores[i] =
@@ -327,8 +290,6 @@ static void pump_index(void) {
     }
     strcpy(app.index_notice[job->source], job->error);
 }
-
-static void launch_next_transfer(void);
 
 static void offer_installer(const char *filename, const char *reason) {
     if (app.confirm_install) return;
@@ -434,15 +395,6 @@ static void update_download_speed(void) {
     }
 }
 
-static void continue_queue(void) {
-    if (!app.download_busy) {
-        // Install the staged updater before processing any queued downloads.
-        // Their original order and paused state are already saved on microSD.
-        if (app.update_ready) app.close = true;
-        else if (!app.download_paused && app.queue_count) launch_next_transfer();
-    }
-}
-
 static void finish_jobs(void) {
     // Order matters: a finished download clears download_busy, so the speed
     // update skips that frame and the queue starts the next transfer (or
@@ -452,96 +404,6 @@ static void finish_jobs(void) {
     finish_download();
     update_download_speed();
     continue_queue();
-}
-
-static void remove_queued(size_t index) {
-    --app.queue_count;
-    memmove(&app.queue[index], &app.queue[index + 1],
-            (app.queue_count - index) * sizeof(app.queue[0]));
-    if (app.queue_index && app.queue_index >= app.queue_count) --app.queue_index;
-}
-
-static void start_active_transfer(void) {
-    const DownloadRequest *request = &app.active_transfer;
-    FichierJob *job = &app.download;
-    memset(job, 0, sizeof(*job));
-    atomic_init(&job->cancelled, false);
-    atomic_init(&job->pause_requested, false);
-    atomic_init(&job->unpacking, false);
-    atomic_init(&job->copying_port_files, false);
-    atomic_init(&job->installing, false);
-    atomic_init(&job->yield_for_game_requests, false);
-    atomic_init(&job->update_received, false);
-    atomic_init(&job->received, 0);
-    atomic_init(&job->transferred, 0);
-    atomic_init(&job->total, 0);
-    atomic_init(&job->streams, 0);
-    atomic_init(&job->waiting, 0);
-    job->url = request->url;
-    job->dlarchive = request->source == FILE_DLARCHIVE && !request->unpack;
-    job->dlarchive_id = request->id;
-    job->romshq = request->source == FILE_ROMSHQ_SIGNED && !request->unpack;
-    job->romshq_id = job->romshq && request->id[0] ? request->id : NULL;
-    job->datanodes = request->source == FILE_DATANODES && !request->unpack;
-    job->local_unpack = request->unpack;
-    job->local_install = request->install_local;
-    job->install_after_download = request->install_after_download;
-    job->homebrew_port = request->homebrew_port;
-    job->app_update = request->app_update;
-    job->delete_rar = app.settings.delete_rar;
-    job->delete_nsp = app.settings.delete_nsp;
-    app.speed_time = SDL_GetTicks64();
-    app.previous_bytes = 0;
-    app.speed = 0;
-    app.speed_stage = 0;
-    app.download_finished = false;
-    app.download_paused = false;
-    app.download_busy = start_worker(&app.download_thread, download_worker, job);
-    if (!app.download_busy) {
-        job->result = "Не вдалося запустити операцію";
-        if (request->app_update) strcpy(app.update_notice, job->result);
-        app.download_finished = true;
-        app.download_paused = !request->app_update;
-    }
-    if (!save_download_queue()) strcpy(app.notice, "Не вдалося зберегти чергу завантажень");
-}
-
-static void launch_next_transfer(void) {
-    app.active_transfer = app.queue[0];
-    remove_queued(0);
-    start_active_transfer();
-}
-
-static bool same_transfer(const DownloadRequest *a, const DownloadRequest *b) {
-    return a->source == b->source && a->unpack == b->unpack && a->install_local == b->install_local && a->app_update == b->app_update &&
-           !strcmp(a->url, b->url) && !strcmp(a->id, b->id);
-}
-
-static const char *enqueue_transfer(const DownloadRequest *request) {
-    if ((app.download_busy || app.download_paused) && same_transfer(request, &app.active_transfer))
-        return "Цей файл уже обробляється";
-    for (size_t i = 0; i < app.queue_count; ++i)
-        if (same_transfer(request, &app.queue[i])) return "Цей файл уже в черзі";
-    if (app.queue_count == DOWNLOAD_QUEUE_LIMIT) return "Черга заповнена";
-    app.queue[app.queue_count++] = *request;
-    if (app.download_busy || app.download_paused) {
-        if (!save_download_queue()) return "Не вдалося зберегти чергу завантажень";
-        return "Додано до черги";
-    }
-    bool app_update = request->app_update;
-    launch_next_transfer();
-    if (!app_update) {
-        app.notice[0] = 0;
-        if (app.screen != DOWNLOADS) app.previous = app.screen;
-        app.screen = DOWNLOADS;
-    }
-    return "";
-}
-
-static void choose_transfer(const DownloadRequest *request) {
-    app.draft_transfer = *request;
-    app.download_choice = app.settings.install_default ? 1 : 0;
-    app.choose_download = true;
 }
 
 static void select_file_action(const GameFile *file) {
@@ -678,39 +540,6 @@ static void pump_daily_checks(uint64_t ticks) {
     if (ticks < app.background_check_at) return;
     app.background_check_at = ticks + 60000;
     schedule_daily_catalogs(time(NULL));
-}
-
-static void start_saved(const char *file, bool unpack) {
-    DownloadRequest request = {.unpack = unpack, .install_local = !unpack};
-    snprintf(request.name, sizeof(request.name), "%.191s", file);
-    snprintf(request.url, sizeof(request.url), NXLOAD_DOWNLOAD_DIR "/%s", file);
-    if (unpack) choose_transfer(&request);
-    else strcpy(app.notice, enqueue_transfer(&request));
-}
-
-static void delete_saved_file(void) {
-    char path[320];
-    snprintf(path, sizeof(path), NXLOAD_DOWNLOAD_DIR "/%s", app.delete_file);
-    if (app.download_busy && (app.active_transfer.unpack || app.active_transfer.install_local) &&
-        !strcmp(path, app.active_transfer.url)) {
-        strcpy(app.notice, "Файл зараз обробляється");
-    } else if (unlink(path)) {
-        strcpy(app.notice, "Не вдалося видалити файл");
-    } else {
-        app.notice[0] = 0;
-        app.deleted_until = SDL_GetTicks64() + 3000;
-        app.header_status_at = 0;
-        for (size_t i = app.queue_count; i > 0; --i)
-            if ((app.queue[i - 1].unpack || app.queue[i - 1].install_local) &&
-                !strcmp(path, app.queue[i - 1].url)) remove_queued(i - 1);
-        size_t out = 0;
-        for (size_t i = 0; i < app.saved_count; ++i)
-            if (strcmp(app.saved[i].file, app.delete_file)) app.saved[out++] = app.saved[i];
-        app.saved_count = out;
-        if (app.saved_index && app.saved_index >= app.saved_count) --app.saved_index;
-        save_download_queue();
-    }
-    app.delete_file[0] = 0;
 }
 
 static void open_installer(void) {

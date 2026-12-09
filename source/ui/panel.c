@@ -165,11 +165,7 @@ void draw_panel(void) {
     enum item list[ITEMS];
     size_t nxload, count = items(list, &nxload);
     refocus(list, count);
-    SDL_BlendMode mode;
-    SDL_GetRenderDrawBlendMode(app.renderer, &mode);
-    SDL_SetRenderDrawBlendMode(app.renderer, SDL_BLENDMODE_BLEND);
     scrim();
-    SDL_SetRenderDrawBlendMode(app.renderer, mode);
     rect(PANEL_LEFT, 0, PANEL_WIDTH, 720, theme.surface);
 
     const char *screen = app.screen == LIBRARY ? "Каталог" : app.screen == GAME ? "Гра" :

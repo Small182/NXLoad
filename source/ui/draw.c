@@ -205,7 +205,11 @@ void focus_box(int x, int y, int w, int h) {
 
 void scrim(void) {
     pending_ring.set = false;
+    SDL_BlendMode mode;
+    SDL_GetRenderDrawBlendMode(app.renderer, &mode);
+    SDL_SetRenderDrawBlendMode(app.renderer, SDL_BLENDMODE_BLEND);
     rect(0, 0, 1280, 720, theme.scrim);
+    SDL_SetRenderDrawBlendMode(app.renderer, mode);
 }
 
 void draw_focus_ring(void) {

@@ -113,7 +113,7 @@ void draw_game_screenshots(void) {
         char count[72];
         snprintf(count, sizeof(count), tr("L / R   %zu / %zu     A  На весь екран"),
                  app.screenshot_index + 1, app.gallery.count);
-        draw_control_hints(app.small, count, 430, 604, 769, theme.accent, false);
+        draw_control_hints(app.small, count, 430, 604, 769, theme.text, false);
     }
 }
 

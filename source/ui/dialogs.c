@@ -15,6 +15,8 @@
 #include "ui/hints.h"
 
 static void draw_update_details(const char *version) {
+    /* A layer: the ring of the settings row below goes with the scrim. */
+    scrim();
     rect(140, 106, 1000, 508, theme.surface);
     text(app.large, "Деталі оновлення", 176, 126, UPDATE_NOTES_WIDTH, theme.text);
     text(app.small, version, 176, 178, UPDATE_NOTES_WIDTH, theme.text2);

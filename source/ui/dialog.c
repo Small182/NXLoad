@@ -140,11 +140,7 @@ static void draw_button(const char *label, int x, int y, int w, bool focused,
 }
 
 void dialog_draw(const Dialog *dialog) {
-    SDL_BlendMode mode;
-    SDL_GetRenderDrawBlendMode(app.renderer, &mode);
-    SDL_SetRenderDrawBlendMode(app.renderer, SDL_BLENDMODE_BLEND);
     scrim();
-    SDL_SetRenderDrawBlendMode(app.renderer, mode);
 
     char lines[WRAPPED][192];
     size_t line_count = 0;

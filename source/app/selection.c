@@ -452,7 +452,8 @@ void delete_dialog_confirm(void) {
         app.deleted_until = SDL_GetTicks64() + 3000;
     }
     app.header_status_at = 0;
-    save_download_queue();
+    /* As 1.0.5.6: the queue file is rewritten only when a file went away. */
+    if (deleted) save_download_queue();
 }
 
 size_t delete_set_count(uint64_t *bytes) {

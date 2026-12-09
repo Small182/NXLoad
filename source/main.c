@@ -293,15 +293,15 @@ bool navigate_header(u64 buttons) {
 }
 
 static void touch_swipe(int y, int dx, int dy) {
-    if (app.confirm_exit || update_dialog_visible()) return;
-    if (app.filters_open || app.delete_file[0] || app.confirm_install || app.choose_download || app.settings_open) return;
+    enum layer top = top_layer(touch_swipe_layers, LAYERS_OF(touch_swipe_layers));
+    if (top != LAYER_TRAILER && top != LAYER_FULLSCREEN_SHOT && top != LAYER_SCREEN) return;
     if (abs(dx) < 42 || abs(dx) <= abs(dy)) return;
-    if (app.trailer_open) {
+    if (top == LAYER_TRAILER) {
         trailer_seek(dx < 0);
         app.trailer_controls_until = SDL_GetTicks64() + 3000;
         return;
     }
-    if (app.fullscreen_shot) { step_screenshot(dx < 0); return; }
+    if (top == LAYER_FULLSCREEN_SHOT) { step_screenshot(dx < 0); return; }
     if (app.screen == LIBRARY && y >= TAB_Y && y < TAB_Y + TAB_HEIGHT) next_genre_tab(dx < 0);
     if (app.screen == GAME && y >= 201 && y < 245)
         input(dx < 0 ? HidNpadButton_Right : HidNpadButton_Left);

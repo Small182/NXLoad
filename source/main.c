@@ -38,6 +38,7 @@
 #include "ui/hints.h"
 #include "ui/widgets.h"
 #include "ui/header.h"
+#include "ui/layers.h"
 #include "app/favorites.h"
 #include "app/queue_file.h"
 #include "app/grid.h"
@@ -581,26 +582,32 @@ static bool poll_touch(bool controller_input) {
 }
 
 static void input(u64 buttons) {
-    if (!buttons || update_in_progress()) return;
-    if (app.confirm_exit) { input_confirm_exit(buttons); return; }
+    if (!buttons) return;
+    enum layer top = top_layer(input_layers, LAYERS_OF(input_layers));
+    if (top == LAYER_UPDATING) return;
+    if (top == LAYER_CONFIRM_EXIT) { input_confirm_exit(buttons); return; }
     if (buttons & HidNpadButton_Plus) {
         request_exit();
         return;
     }
-    if (app.dimmed) { input_dimmed(buttons); return; }
-    if (app.confirm_install) { input_confirm_install(buttons); return; }
-    if (update_dialog_visible()) { input_update_dialog(buttons); return; }
-    if (app.trailer_open) { input_trailer(buttons); return; }
-    if (app.fullscreen_shot) { input_fullscreen_shot(buttons); return; }
-    if (app.choose_download) { input_download_choice(buttons); return; }
-    if (app.delete_file[0]) { input_delete_file(buttons); return; }
-    if (app.settings_open) { input_settings(buttons); return; }
-    if (!app.filters_open && (buttons & HidNpadButton_Minus)) {
+    switch (top) {
+    case LAYER_DIMMED: input_dimmed(buttons); return;
+    case LAYER_CONFIRM_INSTALL: input_confirm_install(buttons); return;
+    case LAYER_UPDATE_DIALOG: input_update_dialog(buttons); return;
+    case LAYER_TRAILER: input_trailer(buttons); return;
+    case LAYER_FULLSCREEN_SHOT: input_fullscreen_shot(buttons); return;
+    case LAYER_CHOOSE_DOWNLOAD: input_download_choice(buttons); return;
+    case LAYER_DELETE_FILE: input_delete_file(buttons); return;
+    case LAYER_SETTINGS: input_settings(buttons); return;
+    case LAYER_FILTERS: input_filters(buttons); return;
+    default: break;
+    }
+    /* The screen: the filters are closed here, so "-" is the screen's. */
+    if (buttons & HidNpadButton_Minus) {
         if (app.screen == DOWNLOADS) darken_download_screen();
         else toggle_settings();
         return;
     }
-    if (app.filters_open) { input_filters(buttons); return; }
     if (app.screen == DOWNLOADS) { input_downloads(buttons); return; }
     if (app.screen == GAME) { input_game(buttons); return; }
     input_library(buttons);

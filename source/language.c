@@ -26,6 +26,7 @@ static const struct {
     {"A  Відтворити знову", "A  Replay"},
     {"A  Застосувати", "A  Apply"},
     {"A  Обрати    B  Назад    +  Вихід", "A  Select    B  Back    +  Exit"},
+    {"A  Пауза", "A  Pause"},
     {"A  Пауза / Відтворити    ← / →  ±10 с", "A  Pause / Play    ← / →  ±10 s"},
     {"A  Продовжити", "A  Resume"},
     {"B  Назад", "B  Back"},

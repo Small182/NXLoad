@@ -28,7 +28,7 @@ void draw_settings(void) {
         app.settings.source_enabled[CATALOG_ROMSHQ] ? on : off,
         app.settings.source_enabled[CATALOG_ROMSNS] ? on : off,
         app.settings.light_theme ? "Світла" : "Темна",
-        app.settings.english ? "English" : "Українська", "", "",
+        app.settings.english ? "English" : "Українська", "", "", /* as-is */
     };
     text(app.large, "Налаштування", 195, 89, 920, white);
     size_t first = first_visible(app.settings_row, SETTINGS_VISIBLE);

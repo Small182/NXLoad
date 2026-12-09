@@ -233,8 +233,11 @@ void draw(void) {
             else if (count == 1) snprintf(y_text, sizeof(y_text), "%s", tr("Y  Прибрати"));
             else snprintf(y_text, sizeof(y_text), tr("Y  Прибрати %zu"), count);
             if (undo_count()) snprintf(zl_text, sizeof(zl_text), tr("ZL  Повернути · %zu"), undo_count());
-            snprintf(legend, sizeof(legend), "%s%s%s    %s%s%s%s%s    %s    %s", tr(a), *a ? "    " : "",
-                     tr("B  Назад"), tr("X  Позначити"), y_text[0] ? "    " : "", y_text,
+            /* Nothing on the queue side at all: no X, no Y. */
+            bool markable = app.queue_count || now_present();
+            snprintf(legend, sizeof(legend), "%s%s%s%s%s%s%s%s%s    %s    %s", tr(a), *a ? "    " : "",
+                     tr("B  Назад"), markable ? "    " : "", markable ? tr("X  Позначити") : "",
+                     y_text[0] ? "    " : "", y_text,
                      zl_text[0] ? "    " : "", zl_text, tr("← / →  Списки"), tr("−  Вимкнути екран"));
         } else {
             snprintf(legend, sizeof(legend), "%s    %s    %s    %s    %s    %s    %s",

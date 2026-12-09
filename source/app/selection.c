@@ -234,6 +234,19 @@ static void stop_now_cancelled(void) {
     app.header_status_at = 0;
 }
 
+/* Y took «Зараз» away: focus goes to the first queue row, else to the
+ * first saved file, else nowhere (as a787b57 did with the saved list). */
+static void focus_after_now(void) {
+    now_focus = false;
+    if (app.queue_count) {
+        app.queue_focus = true;
+        app.queue_index = 0;
+    } else if (app.saved_count) {
+        app.queue_focus = false;
+        app.saved_index = 0;
+    }
+}
+
 bool queue_y(char *toast, size_t size) {
     toast[0] = 0;
     bool has_now;
@@ -264,6 +277,7 @@ bool queue_y(char *toast, size_t size) {
         } else {
             stop_now_cancelled();
         }
+        focus_after_now();
     } else {
         for (size_t i = app.queue_count; i-- > 0;)
             for (size_t k = 0; k < n; ++k)
@@ -328,6 +342,7 @@ void cancel_dialog_confirm(void) {
                 atomic_store(&app.download.cancelled, true);
             }
             /* Past the download by now: the file is complete, nothing to cancel. */
+            focus_after_now();
         } else if (queued(row, &index)) {
             if (!shares_now_partial(row)) fichier_discard_partial(row->url, partial_id(row));
             remove_queued(index);

@@ -59,6 +59,7 @@
 #include "ui/input_game.h"
 #include "ui/input_downloads.h"
 #include "ui/input_settings.h"
+#include "ui/input_library.h"
 
 
 size_t move(size_t current, size_t count, u64 buttons) {
@@ -252,65 +253,10 @@ size_t current_genre_tab(void) {
     return TAB_COUNT;
 }
 
-static void select_genre(size_t genre) {
-    app.favorites_open = genre == FAVORITES_TAB;
-    app.genre = app.favorites_open ? 0 : genre;
-    app.sort = app.genre_sort[app.genre];
-    rebuild_view(NULL);
-}
-
 int tab_left(size_t tab) {
     int left = 40;
     for (size_t i = 0; i < tab; ++i) left += tab_widths[i] + 12;
     return left;
-}
-
-static void next_genre_tab(bool right) {
-    size_t current = current_genre_tab();
-    size_t next = current == TAB_COUNT ? 0 : (current + (right ? 1 : TAB_COUNT - 1)) % TAB_COUNT;
-    select_genre(genre_tabs[next]);
-}
-
-static void move_in_library(u64 buttons) {
-    if (buttons & (HidNpadButton_L | HidNpadButton_R)) {
-        next_genre_tab((buttons & HidNpadButton_R) != 0);
-        return;
-    }
-    if (app.top_focus) {
-        if ((buttons & left_buttons) && app.top_focus > TOP_SEARCH) --app.top_focus;
-        if ((buttons & right_buttons) && app.top_focus < TOP_SETTINGS) ++app.top_focus;
-        if (buttons & down_buttons) {
-            app.top_focus = TOP_NONE;
-            app.genre_focus = true;
-        }
-        return;
-    }
-    if (app.genre_focus) {
-        if (buttons & (left_buttons | right_buttons)) next_genre_tab((buttons & right_buttons) != 0);
-        if (buttons & up_buttons) {
-            app.top_focus = current_genre_tab() >= TAB_COUNT - 2 ? TOP_SETTINGS : TOP_SEARCH;
-            app.genre_focus = false;
-        }
-        if (buttons & (down_buttons | HidNpadButton_A)) app.genre_focus = false;
-        return;
-    }
-    size_t index = app.game_index;
-    if (buttons & up_buttons) {
-        if (index >= GRID_COLUMNS) index -= GRID_COLUMNS;
-        else app.genre_focus = true;
-    } else if ((buttons & down_buttons) && app.game_count &&
-               index / GRID_COLUMNS < (app.game_count - 1) / GRID_COLUMNS)
-        index = SDL_min(index + GRID_COLUMNS, app.game_count - 1);
-    else if ((buttons & left_buttons) && index % GRID_COLUMNS) --index;
-    else if ((buttons & right_buttons) && index % GRID_COLUMNS < GRID_COLUMNS - 1 &&
-             index + 1 < app.game_count) ++index;
-    if (index != app.game_index) {
-        app.game_index = index;
-        app.prefetch_at = 0;
-        int row_y = (int)(index / GRID_COLUMNS) * GRID_STEP_Y;
-        app.grid_scroll = clamp_grid_scroll(SDL_clamp(app.grid_scroll,
-            row_y - (GRID_ROWS - 1) * GRID_STEP_Y, row_y));
-    }
 }
 
 static void input(u64 buttons);
@@ -634,113 +580,6 @@ static bool poll_touch(bool controller_input) {
     return false;
 }
 
-static void input_filters(u64 buttons) {
-    app.filter_row = move(app.filter_row, 2, buttons);
-    if (buttons & (left_buttons | right_buttons)) {
-        bool next = (buttons & right_buttons) != 0;
-        if (!app.filter_row) {
-            app.draft_sort = (app.draft_sort + (next ? 1 : SORT_COUNT - 1)) % SORT_COUNT;
-            app.filter_sort_changed = true;
-        } else {
-            app.draft_genre = (app.draft_genre + (next ? 1 : GENRE_COUNT - 1)) % GENRE_COUNT;
-            if (!app.filter_sort_changed) app.draft_sort = app.genre_sort[app.draft_genre];
-        }
-    }
-    if (buttons & HidNpadButton_A) {
-        char keep[CATALOG_URL] = "";
-        if (app.game_count && app.genre == app.draft_genre)
-            strcpy(keep, game_at(app.game_index)->page);
-        app.sort = app.draft_sort;
-        if (app.draft_genre != app.genre) app.favorites_open = false;
-        app.genre = app.draft_genre;
-        app.genre_sort[app.genre] = app.sort;
-        rebuild_view(keep[0] ? keep : NULL);
-        app.filters_open = false;
-    } else if (buttons & (HidNpadButton_B | HidNpadButton_ZL)) {
-        app.filters_open = false;
-    }
-}
-static void input_library(u64 buttons) {
-    if (buttons & HidNpadButton_ZL) {
-        app.draft_sort = app.sort;
-        app.draft_genre = app.genre;
-        app.filter_row = 0;
-        app.filter_sort_changed = false;
-        app.filters_open = true;
-        return;
-    }
-    if (app.top_focus && (buttons & HidNpadButton_A)) {
-        if (app.top_focus == TOP_SETTINGS) { toggle_settings(); return; }
-        if (app.top_focus == TOP_DOWNLOADS) { open_downloads(); return; }
-        buttons = HidNpadButton_X;
-    }
-    if (buttons & HidNpadButton_B) {
-        if (app.query[0]) {
-            app.query[0] = 0;
-            rebuild_view(NULL);
-        } else {
-            app.game_index = 0;
-            app.grid_scroll = 0;
-            app.prefetch_at = 0;
-        }
-        app.genre_focus = false;
-        app.top_focus = TOP_NONE;
-        return;
-    }
-    if ((buttons & HidNpadButton_Y) && app.game_count && !app.top_focus && !app.genre_focus) {
-        const CatalogEntry *entry = &app.entries[app.rows[app.game_index]];
-        char keep[CATALOG_URL];
-        strcpy(keep, entry_game(entry)->page);
-        if (set_favorite(entry_title(entry))) {
-            if (app.favorites_open) rebuild_view(keep);
-            app.notice[0] = 0;
-        } else strcpy(app.notice, "Не вдалося зберегти «Вибране»");
-        return;
-    }
-    bool was_genre_focus = app.genre_focus;
-    move_in_library(buttons);
-    if ((buttons & HidNpadButton_X) &&
-               keyboard(app.query, sizeof(app.query), "Пошук ігор", "Введи назву гри", "Пошук")) {
-        rebuild_view(NULL);
-    } else if ((buttons & HidNpadButton_A) && !was_genre_focus && !app.genre_focus) {
-        if (app.game_count) {
-            const CatalogEntry *entry = &app.entries[app.rows[app.game_index]];
-            app.active_game = *game_at(app.game_index);
-            app.active_metadata = entry->metadata;
-            memset(app.game_sources, 0, sizeof(app.game_sources));
-            for (unsigned source = 0; source < CATALOG_SOURCE_COUNT; ++source)
-                if (entry->games[source]) app.game_sources[source] = *entry->games[source];
-            // Determine exclusivity from merged catalog membership, BEFORE
-            // optional ROMsHQ URL guesses are introduced below.
-            app.romsns_only = entry->games[CATALOG_ROMSNS] &&
-                              !entry->games[CATALOG_NSROMS] &&
-                              !entry->games[CATALOG_ROMSHQ];
-            app.romshq_catalog_match = entry->games[CATALOG_ROMSHQ] != NULL;
-            app.show_original = false;
-            app.port_description[0] = 0;
-            memset(&app.details, 0, sizeof(app.details));
-            memset(&app.metadata, 0, sizeof(app.metadata));
-            memset(&app.gallery, 0, sizeof(app.gallery));
-            memset(&app.trailers, 0, sizeof(app.trailers));
-            app.trailer_requested = false;
-            read_game_metadata(&app.metadata, app.active_game.title, entry_title(entry));
-            if (!app.game_sources[CATALOG_ROMSHQ].page[0] &&
-                (app.active_metadata || app.metadata.title[0]))
-                guess_romshq_page(&app.game_sources[CATALOG_ROMSHQ], app.metadata.title[0] ?
-                                      app.metadata.title : entry_title(entry));
-            app.gallery_requested = false;
-            update_description();
-            memset(app.files_loaded, 0, sizeof(app.files_loaded));
-            memset(app.file_errors, 0, sizeof(app.file_errors));
-            make_favorite_key(app.favorite_key, entry_title(entry));
-            app.file_index = 0;
-            app.file_scroll = 0;
-            app.screenshot_index = 0;
-            app.game_tab = GAME_OVERVIEW;
-            app.screen = GAME;
-        }
-    }
-}
 static void input(u64 buttons) {
     if (!buttons || update_in_progress()) return;
     if (app.confirm_exit) { input_confirm_exit(buttons); return; }

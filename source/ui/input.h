@@ -12,5 +12,6 @@ static const u64 right_buttons = HidNpadButton_Right | HidNpadButton_StickLRight
 int clamp_file_scroll(int offset, size_t count);
 size_t move(size_t current, size_t count, u64 buttons);
 bool navigate_header(u64 buttons);
+void refresh_catalogs(void);
 
 #endif

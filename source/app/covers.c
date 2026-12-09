@@ -124,7 +124,8 @@ static const char *missing_cover(const Game *game, const CatalogMetadata *metada
 
 /* The slot lookup_cover would return for url, without its effects: reads no
  * clock and writes nothing. The draw code uses only the peeks; the lookups
- * that mark a cover used ran in touch_frame_covers() before drawing. */
+ * that mark a cover used ran in the touch_* functions below, called by
+ * prepare_frame() before drawing. */
 const CachedCover *cover_peek_url(const char *url) {
     if (!url[0]) return NULL;
     for (size_t i = 0; i < COVER_SLOTS; ++i)

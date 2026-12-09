@@ -316,7 +316,7 @@ static void enter_game_files(void) {
     app.game_tab = GAME_FILES;
 }
 
-int clamp_file_scroll(int offset, size_t count) {
+static int clamp_file_scroll(int offset, size_t count) {
     int maximum = (int)count * FILE_STEP - (FILE_LIST_BOTTOM - FILE_LIST_Y);
     return SDL_clamp(offset, 0, SDL_max(0, maximum));
 }
@@ -1161,7 +1161,29 @@ static void input(u64 buttons) {
 }
 
 
+/* Every state change made for a frame happens here, before anything is drawn.
+ * The branches mirror draw() below, so a change happens only on the frames
+ * whose drawing used to make it; the draw code in ui/ only reads state. */
+static void prepare_frame(void) {
+    if (update_in_progress()) return;
+    if (app.trailer_open) return;
+    if (app.dimmed) return;
+    if (app.fullscreen_shot) return;
+    if (app.settings_open) return;
+    if (app.screen == LIBRARY) {
+    } else if (app.screen == GAME) {
+        if (app.game_tab == GAME_OVERVIEW) {
+        } else if (app.game_tab == GAME_MEDIA) {
+        } else {
+            FileRow rows[CATALOG_SOURCE_COUNT * (CATALOG_FILE_COUNT + 2)];
+            size_t count = file_rows(rows);
+            if (count) app.file_scroll = clamp_file_scroll(app.file_scroll, count);
+        }
+    }
+}
+
 static void draw(void) {
+    prepare_frame();
     if (update_in_progress()) {
         draw_update_progress();
         SDL_RenderPresent(app.renderer);

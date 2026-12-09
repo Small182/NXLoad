@@ -8,7 +8,5 @@
 void draw_game_screenshots(void);
 void draw_game(void);
 void draw_trailer(void);
-/* defined in main.c; moves later in phase C */
-int clamp_file_scroll(int offset, size_t count);
 
 #endif

@@ -142,7 +142,6 @@ static void draw_game_files(void) {
         text(app.normal, "Джерела вимкнені в налаштуваннях", 430, 275, 770, gray);
         return;
     }
-    app.file_scroll = clamp_file_scroll(app.file_scroll, count);
     const SDL_Rect clip = {429, FILE_LIST_Y, 782, FILE_LIST_BOTTOM - FILE_LIST_Y};
     SDL_RenderSetClipRect(app.renderer, &clip);
     for (size_t i = (size_t)app.file_scroll / FILE_STEP; i < count; ++i) {

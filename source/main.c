@@ -677,8 +677,9 @@ static void draw(void) {
     text(app.large, "NXLoad", 40, 24, 320, white);
     text(app.small, NXLOAD_VERSION, 206, 44, 120, gray);
     draw_header();
-    /* Asked again after the header, so no check moves across a draw call. */
-    if (top_layer(draw_base_layers, LAYERS_OF(draw_base_layers)) == LAYER_SETTINGS) {
+    /* The four layers above have returned; this is the old settings check,
+     * in place, so no check moves across a draw call. */
+    if (layer_open(LAYER_SETTINGS)) {
         draw_settings();
         enum layer over = top_layer(draw_settings_layers, LAYERS_OF(draw_settings_layers));
         if (over == LAYER_CONFIRM_INSTALL) draw_installer_dialog();

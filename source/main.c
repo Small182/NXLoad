@@ -186,7 +186,24 @@ static void show_applet_notice(void) {
     log_info("applet mode: notice closed");
 }
 
-int main(int argc, char **argv) {
+/* What main()'s start, run and stop share: the results of the services
+ * start() opened (stop() closes only those that opened), whether the window,
+ * renderer and fonts are ready (ok), the controller and the battery service. */
+typedef struct {
+    bool romfs_ready;
+    Result entropy;
+    Result sockets;
+    bool curl_ready;
+    Result font_service;
+    bool ok;
+    PadState pad;
+    bool battery_service;
+} Session;
+
+/* Start: the update target from argv, the log, the services, SDL, the window
+ * and the fonts. Returns false in applet mode, after the notice, with the log
+ * closed and nothing else started. */
+static bool start(int argc, char **argv, Session *s) {
     const char *self = argc > 0 && argv && argv[0] ? argv[0] : "";
     size_t self_len = strlen(self);
     if (self_len < sizeof(app.update_target) && self_len >= 10 &&
@@ -205,53 +222,53 @@ int main(int argc, char **argv) {
         show_applet_notice();
         log_info("exit: session ends");
         log_close();
-        return 0;
+        return false;
     }
     nx_tls_threading_init();
     Result romfs_result = romfsInit();
-    bool romfs_ready = R_SUCCEEDED(romfs_result);
+    s->romfs_ready = R_SUCCEEDED(romfs_result);
     log_result("romfsInit", romfs_result);
-    Result entropy = csrngInitialize();
-    log_result("csrngInitialize", entropy);
+    s->entropy = csrngInitialize();
+    log_result("csrngInitialize", s->entropy);
     SocketInitConfig socket_config = *socketGetDefaultInitConfig();
     socket_config.tcp_rx_buf_size = 512 * 1024;
     socket_config.tcp_rx_buf_max_size = 2 * 1024 * 1024;
     socket_config.sb_efficiency = 8;
-    Result sockets = socketInitialize(&socket_config);
-    if (R_FAILED(sockets)) {
-        log_error("socketInitialize: rc 0x%x, trying the default config", (unsigned)sockets);
-        sockets = socketInitializeDefault();
-        log_result("socketInitializeDefault", sockets);
+    s->sockets = socketInitialize(&socket_config);
+    if (R_FAILED(s->sockets)) {
+        log_error("socketInitialize: rc 0x%x, trying the default config", (unsigned)s->sockets);
+        s->sockets = socketInitializeDefault();
+        log_result("socketInitializeDefault", s->sockets);
     } else {
         log_info("socketInitialize: ok");
     }
     int curl_code = -1;
-    bool curl_ready = romfs_ready && R_SUCCEEDED(entropy) && R_SUCCEEDED(sockets) &&
+    s->curl_ready = s->romfs_ready && R_SUCCEEDED(s->entropy) && R_SUCCEEDED(s->sockets) &&
         (curl_code = curl_global_init(CURL_GLOBAL_DEFAULT)) == CURLE_OK;
-    if (curl_ready) log_info("curl_global_init: ok");
+    if (s->curl_ready) log_info("curl_global_init: ok");
     else if (curl_code < 0) log_error("curl_global_init: not called (romfs, csrng or sockets failed)");
     else log_error("curl_global_init: curl code %d", curl_code);
-    Result font_service = plInitialize(PlServiceType_User);
-    log_result("plInitialize", font_service);
+    s->font_service = plInitialize(PlServiceType_User);
+    log_result("plInitialize", s->font_service);
     PlFontData font = {0};
     Result font_result = (Result)-1;
-    bool ok = curl_ready && R_SUCCEEDED(font_service) &&
+    s->ok = s->curl_ready && R_SUCCEEDED(s->font_service) &&
         R_SUCCEEDED(font_result = plGetSharedFontByType(&font, PlSharedFontType_Standard));
-    if (curl_ready && R_SUCCEEDED(font_service)) log_result("plGetSharedFontByType", font_result);
-    bool services_ok = ok;
+    if (s->curl_ready && R_SUCCEEDED(s->font_service)) log_result("plGetSharedFontByType", font_result);
+    bool services_ok = s->ok;
     log_sync();
     SDL_SetMainReady();
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "linear");
-    ok = ok && SDL_Init(SDL_INIT_VIDEO) == 0 && TTF_Init() == 0;
-    if (ok) {
+    s->ok = s->ok && SDL_Init(SDL_INIT_VIDEO) == 0 && TTF_Init() == 0;
+    if (s->ok) {
         IMG_Init(IMG_INIT_JPG | IMG_INIT_PNG | IMG_INIT_WEBP);
         SDL_CreateWindowAndRenderer(1280, 720, 0, &app.window, &app.renderer);
         app.small = font_open(&font, 18);
         app.normal = font_open(&font, 23);
         app.large = font_open(&font, 39);
-        ok = app.window && app.renderer && app.small && app.normal && app.large;
+        s->ok = app.window && app.renderer && app.small && app.normal && app.large;
     }
-    if (ok) {
+    if (s->ok) {
         log_info("SDL: window, renderer and fonts ready");
         log_memory("after SDL start");
     }
@@ -259,11 +276,15 @@ int main(int argc, char **argv) {
         log_error("SDL: window %s, renderer %s, fonts %s: %s", app.window ? "ok" : "missing",
                   app.renderer ? "ok" : "missing", app.small && app.normal && app.large ? "ok" : "missing",
                   SDL_GetError());
-    PadState pad;
     padConfigureInput(1, HidNpadStyleSet_NpadStandard);
-    padInitializeDefault(&pad);
-    bool battery_service = ok && R_SUCCEEDED(psmInitialize());
-    if (ok) {
+    padInitializeDefault(&s->pad);
+    s->battery_service = s->ok && R_SUCCEEDED(psmInitialize());
+    return true;
+}
+
+/* The main loop, or the startup error console when SDL or a service failed. */
+static void run(Session *s) {
+    if (s->ok) {
         SDL_RenderSetLogicalSize(app.renderer, 1280, 720);
         app.settings = load_settings();
         novelty_load(&app.novelty);
@@ -280,21 +301,21 @@ int main(int argc, char **argv) {
         AppletHookCookie lifecycle_hook;
         appletHook(&lifecycle_hook, app_lifecycle_hook, NULL);
         keep_console_awake(appletGetFocusState() == AppletFocusState_InFocus);
-        update_header_status(SDL_GetTicks64(), battery_service);
+        update_header_status(SDL_GetTicks64(), s->battery_service);
         uint64_t next_frame = 0, next_scroll = 0;
         u64 held = 0;
         while (appletMainLoop() && !app.close) {
             SDL_Event event;
             while (SDL_PollEvent(&event)) {}
-            padUpdate(&pad);
+            padUpdate(&s->pad);
             finish_jobs();
             if (app.dimmed && update_in_progress()) wake_download_screen();
             if (app.close) {
                 if (app.update_ready) draw();
                 break;
             }
-            u64 buttons = padGetButtonsDown(&pad);
-            u64 vertical = padGetButtons(&pad) & (up_buttons | down_buttons);
+            u64 buttons = padGetButtonsDown(&s->pad);
+            u64 vertical = padGetButtons(&s->pad) & (up_buttons | down_buttons);
             uint64_t now = SDL_GetTicks64();
             pump_daily_checks(now);
             if (held != vertical || (buttons & (up_buttons | down_buttons))) {
@@ -305,7 +326,7 @@ int main(int argc, char **argv) {
             }
             held = vertical;
             input(buttons);
-            update_header_status(now, battery_service);
+            update_header_status(now, s->battery_service);
             request_game_files();
             pump_file_sizes();
             pump_index();
@@ -328,12 +349,16 @@ int main(int argc, char **argv) {
         consoleInit(NULL);
         printf("NXLoad startup error: %s\n\nPress + to exit.\n", SDL_GetError());
         while (appletMainLoop()) {
-            padUpdate(&pad);
-            if (padGetButtonsDown(&pad) & HidNpadButton_Plus) break;
+            padUpdate(&s->pad);
+            if (padGetButtonsDown(&s->pad) & HidNpadButton_Plus) break;
             consoleUpdate(NULL);
         }
         consoleExit(NULL);
     }
+}
+
+/* Exit: stop the workers, apply a staged update, free and close everything. */
+static void stop(Session *s) {
     char stopped[256] = "";
     note_worker(stopped, sizeof(stopped), app.update_checking, "update-check");
     note_worker(stopped, sizeof(stopped), app.index_busy, "index");
@@ -409,7 +434,7 @@ int main(int argc, char **argv) {
         threadClose(&app.trailer_thread);
     }
     log_info("exit: workers stopped");
-    if (romfs_ready) romfsExit();
+    if (s->romfs_ready) romfsExit();
     bool update_installed = false;
     if (app.update_ready) {
         Thread install_thread;
@@ -436,12 +461,12 @@ int main(int argc, char **argv) {
     IMG_Quit();
     TTF_Quit();
     SDL_Quit();
-    if (battery_service) psmExit();
-    if (R_SUCCEEDED(font_service)) plExit();
-    if (curl_ready) curl_global_cleanup();
+    if (s->battery_service) psmExit();
+    if (R_SUCCEEDED(s->font_service)) plExit();
+    if (s->curl_ready) curl_global_cleanup();
     nx_tls_threading_exit();
-    if (R_SUCCEEDED(sockets)) socketExit();
-    if (R_SUCCEEDED(entropy)) csrngExit();
+    if (R_SUCCEEDED(s->sockets)) socketExit();
+    if (R_SUCCEEDED(s->entropy)) csrngExit();
     free_catalog_metadata();
     novelty_free(&app.novelty);
     free(app.favorites);
@@ -455,8 +480,8 @@ int main(int argc, char **argv) {
             puts(app.update_target);
             puts(tr("Натисни +, щоб вийти."));
             while (appletMainLoop()) {
-                padUpdate(&pad);
-                if (padGetButtonsDown(&pad) & HidNpadButton_Plus) break;
+                padUpdate(&s->pad);
+                if (padGetButtonsDown(&s->pad) & HidNpadButton_Plus) break;
                 consoleUpdate(NULL);
             }
             consoleExit(NULL);
@@ -464,5 +489,12 @@ int main(int argc, char **argv) {
     }
     log_info("exit: session ends");
     log_close();
+}
+
+int main(int argc, char **argv) {
+    Session session = {0};
+    if (!start(argc, argv, &session)) return 0;
+    run(&session);
+    stop(&session);
     return 0;
 }

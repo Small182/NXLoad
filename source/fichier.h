@@ -50,7 +50,12 @@ typedef struct {
 } FichierJob;
 
 void fichier_download(FichierJob *job);
+/* NXLOAD_DOWNLOAD_DIR "/.nxload-<hash>.part": the partial file of a download. */
+void fichier_partial_path(char out[256], const char *url, const char *id);
 void fichier_discard_partial(const char *url, const char *id);
+/* Bytes on microSD of the files fichier_discard_partial() removes (the part
+ * file and its metadata); 0 when none exists, at least 1 when any does. */
+uint64_t fichier_partial_bytes(const char *url, const char *id);
 
 /* The result fichier_download sets when the file is complete on the card; the
  * worker unpacks and installs only after it, and the screen shows "saved". */

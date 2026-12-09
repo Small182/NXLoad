@@ -62,6 +62,8 @@
 #include "ui/input_settings.h"
 #include "ui/input_library.h"
 #include "ui/layers.h"
+#include "ui/toast.h"
+#include "app/selection.h"
 
 /* Only interactive + can request confirmation. The system can forcibly
  * terminate a homebrew app without allowing it to show a dialog. */
@@ -87,6 +89,7 @@ static bool dialog_layer(enum layer layer) {
 }
 
 void track_dialog(u64 held) {
+    if (selection_tick(held)) toast_clear();
     enum layer top = top_layer(input_layers, LAYERS_OF(input_layers));
     dialog_track(dialog_layer(top) ? (int)top : 0, held);
 }
@@ -100,7 +103,7 @@ void input(u64 buttons) {
     case LAYER_CONFIRM_INSTALL: input_confirm_install(buttons); return;
     case LAYER_UPDATE_DIALOG: input_update_dialog(buttons); return;
     case LAYER_CHOOSE_DOWNLOAD: input_download_choice(buttons); return;
-    case LAYER_DELETE_FILE: input_delete_file(buttons); return;
+    case LAYER_DELETE_FILE: input_downloads_dialog(buttons); return;
     default: break;
     }
     if (!buttons) return;
@@ -216,20 +219,31 @@ void draw(void) {
     } else if (app.screen == GAME) {
         draw_help_footer("← / →  Вкладки    Y  Вибране    B  Назад    ↑  Верхнє меню    −  Налаштування");
     } else {
-        const char *navigation = app.queue_focus || !app.saved_count ?
-            app.download_paused ? "← / →  Списки    A  Продовжити" :
-            network_download_active() ? "← / →  Списки    A  Пауза" :
-            "← / →  Списки    A  Обрати" :
-            "← / →  Списки    A  Встановити / розпакувати";
-        const char *edit = app.queue_focus ? "X  Прибрати з черги" : "X  Видалити файл";
-        const char *extra = (app.download_busy || app.download_paused) ?
-            "Y  Скасувати" : (!app.queue_focus && app.saved_count && !app.queue_count) ?
-            "ZL  Відкрити DBI" : "";
-        char legend[768];
-        snprintf(legend, sizeof(legend), "%s    %s%s%s    %s    %s",
-                 tr(navigation), tr(edit), *extra ? "    " : "",
-                 *extra ? tr(extra) : "", tr("B  Назад"), tr("−  Вимкнути екран"));
+        /* Design §2.7: X marks, Y acts on the marked rows (else the focused
+         * one), ZL puts back what Y took off the queue. */
+        char legend[768], y_text[96], zl_text[96] = "";
+        bool queue_side = app.queue_focus || !app.saved_count;
+        if (queue_side) {
+            const char *a = app.download_paused ? "A  Продовжити" :
+                            network_download_active() && !app.active_transfer.app_update ? "A  Пауза" : "";
+            bool with_data;
+            size_t count = queue_set_preview(&with_data);
+            if (!count) y_text[0] = 0;
+            else if (with_data) snprintf(y_text, sizeof(y_text), "%s", tr("Y  Скасувати…"));
+            else if (count == 1) snprintf(y_text, sizeof(y_text), "%s", tr("Y  Прибрати"));
+            else snprintf(y_text, sizeof(y_text), tr("Y  Прибрати %zu"), count);
+            if (undo_count()) snprintf(zl_text, sizeof(zl_text), tr("ZL  Повернути · %zu"), undo_count());
+            snprintf(legend, sizeof(legend), "%s%s%s    %s%s%s%s%s    %s    %s", tr(a), *a ? "    " : "",
+                     tr("B  Назад"), tr("X  Позначити"), y_text[0] ? "    " : "", y_text,
+                     zl_text[0] ? "    " : "", zl_text, tr("← / →  Списки"), tr("−  Вимкнути екран"));
+        } else {
+            snprintf(legend, sizeof(legend), "%s    %s    %s    %s    %s    %s    %s",
+                     tr("A  Встановити / розпакувати"), tr("B  Назад"), tr("X  Позначити"), tr("Y  Видалити…"),
+                     tr(app.queue_count || app.download_busy ? "ZL  DBI після черги" : "ZL  Відкрити DBI"),
+                     tr("← / →  Списки"), tr("−  Вимкнути екран"));
+        }
         draw_help_footer(legend);
+        toast_draw();
     }
     if (layer_open(LAYER_FILTERS)) draw_filters();
     if (layer_open(LAYER_UPDATE_DIALOG)) draw_update_dialog();
@@ -239,7 +253,7 @@ void draw(void) {
     } else if (dialog == LAYER_CHOOSE_DOWNLOAD) {
         dialog_draw(choose_download_dialog());
     } else if (dialog == LAYER_DELETE_FILE) {
-        dialog_draw(delete_file_dialog());
+        dialog_draw(downloads_dialog());
     }
     if (layer_open(LAYER_CONFIRM_EXIT)) draw_exit_confirmation();
     SDL_RenderPresent(app.renderer);

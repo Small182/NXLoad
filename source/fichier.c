@@ -236,34 +236,6 @@ static size_t on_header(char *data, size_t size, size_t count, void *arg) {
 }
 
 
-static void partial_path(char out[256], const char *url, const char *id) {
-    uint64_t hash = UINT64_C(14695981039346656037);
-    const char *values[] = {url ? url : "", id ? id : ""};
-    for (unsigned i = 0; i < 2; ++i) {
-        for (const unsigned char *p = (const unsigned char *)values[i]; *p; ++p) {
-            hash ^= *p;
-            hash *= UINT64_C(1099511628211);
-        }
-        hash ^= 0xff;
-        hash *= UINT64_C(1099511628211);
-    }
-    snprintf(out, 256, NXLOAD_DOWNLOAD_DIR "/.nxload-%016" PRIx64 ".part", hash);
-}
-
-void fichier_discard_partial(const char *url, const char *id) {
-    char path[256], metadata[288];
-    partial_path(path, url, id);
-    unlink(path);
-    snprintf(metadata, sizeof(metadata), "%s.range", path);
-    unlink(metadata);
-    snprintf(metadata, sizeof(metadata), "%s.progress", path);
-    unlink(metadata);
-    snprintf(metadata, sizeof(metadata), "%s.progress.prev", path);
-    unlink(metadata);
-    snprintf(metadata, sizeof(metadata), "%s.progress.tmp", path);
-    unlink(metadata);
-}
-
 static bool open_partial(Transfer *t, bool buffered) {
     const char *fallback = t->job->romshq ? "romshq-download.bin" :
         t->job->datanodes ? "datanodes-download.bin" :
@@ -279,7 +251,7 @@ static bool open_partial(Transfer *t, bool buffered) {
     }
     const char *name = t->name[0] ? t->name : fallback;
     snprintf(t->job->path, sizeof(t->job->path), "%s/%s", NXLOAD_DOWNLOAD_DIR, name);
-    partial_path(t->partial, t->job->url, t->job->dlarchive_id ? t->job->dlarchive_id : t->job->romshq_id);
+    fichier_partial_path(t->partial, t->job->url, t->job->dlarchive_id ? t->job->dlarchive_id : t->job->romshq_id);
     struct stat info;
     if (!stat(t->job->path, &info)) {
         t->error = "Destination file already exists";
@@ -327,7 +299,7 @@ static bool parallel_download(Transfer *t, const char *url, const char *referer)
     const RangeSource source = { url, referer, "romfs:/cacert.pem" };
     RangeInfo info;
     char partial[256];
-    partial_path(partial, job->url,
+    fichier_partial_path(partial, job->url,
                  job->dlarchive_id ? job->dlarchive_id : job->romshq_id);
     struct stat pending;
     bool had_partial = !stat(partial, &pending) && pending.st_size > 0;
@@ -401,7 +373,7 @@ static size_t on_body(char *data, size_t size, size_t count, void *arg) {
         (t->attachment || t->binary)) {
         if (!t->file) {
             char existing[256];
-            partial_path(existing, t->job->url,
+            fichier_partial_path(existing, t->job->url,
                          t->job->dlarchive_id ? t->job->dlarchive_id : t->job->romshq_id);
             struct stat pending;
             if (!stat(existing, &pending) && pending.st_size > 0) {

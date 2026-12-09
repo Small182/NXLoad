@@ -62,31 +62,6 @@ void start_saved(const char *file, bool unpack) {
     else strcpy(app.notice, enqueue_transfer(&request));
 }
 
-void delete_saved_file(void) {
-    char path[320];
-    snprintf(path, sizeof(path), NXLOAD_DOWNLOAD_DIR "/%s", app.delete_file);
-    if (app.download_busy && (app.active_transfer.unpack || app.active_transfer.install_local) &&
-        !strcmp(path, app.active_transfer.url)) {
-        strcpy(app.notice, "Файл зараз обробляється");
-    } else if (unlink(path)) {
-        strcpy(app.notice, "Не вдалося видалити файл");
-    } else {
-        app.notice[0] = 0;
-        app.deleted_until = SDL_GetTicks64() + 3000;
-        app.header_status_at = 0;
-        for (size_t i = app.queue_count; i > 0; --i)
-            if ((app.queue[i - 1].unpack || app.queue[i - 1].install_local) &&
-                !strcmp(path, app.queue[i - 1].url)) remove_queued(i - 1);
-        size_t out = 0;
-        for (size_t i = 0; i < app.saved_count; ++i)
-            if (strcmp(app.saved[i].file, app.delete_file)) app.saved[out++] = app.saved[i];
-        app.saved_count = out;
-        if (app.saved_index && app.saved_index >= app.saved_count) --app.saved_index;
-        save_download_queue();
-    }
-    app.delete_file[0] = 0;
-}
-
 void offer_installer(const char *filename, const char *reason) {
     if (app.confirm_install) return;
     snprintf(app.installer_file, sizeof(app.installer_file), "%s", filename);

@@ -8,6 +8,8 @@
  * dialog for a request, removing a waiting item, and starting the active
  * transfer on its worker thread, then the next waiting one. */
 void continue_queue(void);
+/* The same download: what enqueue_transfer() refuses twice. */
+bool same_transfer(const DownloadRequest *a, const DownloadRequest *b);
 void remove_queued(size_t index);
 void start_active_transfer(void);
 const char *enqueue_transfer(const DownloadRequest *request);

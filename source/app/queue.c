@@ -6,6 +6,7 @@
 #include "language.h"
 #include "app/pipeline.h"
 #include "app/queue_file.h"
+#include "app/selection.h"
 #include "app/saved.h"
 #include "app/update_flow.h"
 #include "platform/thread.h"
@@ -79,7 +80,7 @@ static void launch_next_transfer(void) {
     start_active_transfer();
 }
 
-static bool same_transfer(const DownloadRequest *a, const DownloadRequest *b) {
+bool same_transfer(const DownloadRequest *a, const DownloadRequest *b) {
     return a->source == b->source && a->unpack == b->unpack && a->install_local == b->install_local && a->app_update == b->app_update &&
            !strcmp(a->url, b->url) && !strcmp(a->id, b->id);
 }
@@ -128,6 +129,12 @@ void finish_download(void) {
             app.speed = 0;
             if (atomic_load(&app.download.pause_requested))
                 app.download.result = "Download paused";
+        }
+        if (take_drop_on_stop() && app.download_paused) {
+            /* Y took this transfer off before it had data: it stopped as a
+             * pause so nothing was deleted, and now it leaves the card. */
+            app.download_paused = false;
+            app.download.result = "Download cancelled";
         }
         if (app.download.update_staged) {
             app.update_ready = true;

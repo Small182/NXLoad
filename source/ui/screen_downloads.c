@@ -9,7 +9,22 @@
 #include "app/transfer_state.h"
 #include "app/view.h"
 #include "ui/draw.h"
+#include "app/selection.h"
+#include "ui/dialogs.h"
+#include "ui/toast.h"
 #include "ui/widgets.h"
+
+/* A row with its mark square (design §2.7): X ticks it, Y acts on the ticked rows. */
+static void marked_row(size_t i, size_t cursor, int x, int y, int width, const char *label, bool marked) {
+    row(i, cursor, x, y, width, "");
+    SDL_Color edge = marked ? blue : gray;
+    rect(x + 12, y + 12, 18, 2, edge);
+    rect(x + 12, y + 28, 18, 2, edge);
+    rect(x + 12, y + 12, 2, 18, edge);
+    rect(x + 28, y + 12, 2, 18, edge);
+    if (marked) rect(x + 16, y + 16, 10, 10, blue);
+    text(app.normal, label, x + 40, y + 8, width - 51, i == cursor ? white : gray);
+}
 
 void draw_downloads(void) {
     const int bar_width = 1148, marker_width = 172;
@@ -82,24 +97,37 @@ void draw_downloads(void) {
     char queue_title[80];
     snprintf(queue_title, sizeof(queue_title), tr("У черзі · %zu"), app.queue_count);
     text(app.normal, queue_title, 677, 293, 537, app.queue_focus ? white : gray);
+    char count_text[96];
+    uint64_t marked_bytes;
+    size_t marked = saved_mark_count(&marked_bytes);
+    if (marked) {
+        char size[32];
+        size_text(size, sizeof(size), marked_bytes);
+        snprintf(count_text, sizeof(count_text), tr("Позначено %zu · %s"), marked, size);
+        right_text(app.small, count_text, 366, 298, 258, blue);
+    }
+    if ((marked = queue_mark_count())) {
+        snprintf(count_text, sizeof(count_text), tr("Позначено %zu"), marked);
+        right_text(app.small, count_text, 977, 298, 237, blue);
+    }
+    bool card = app.queue_focus && now_focused();
+    if (card) rect(40, 106, 4, 186, blue);
     size_t first = first_visible(app.saved_index, FILE_ROWS);
     for (size_t i = first; i < app.saved_count && i < first + FILE_ROWS; ++i)
-        row(i, app.queue_focus ? SIZE_MAX : app.saved_index, 66,
-            332 + (int)(i - first) * 46, 558, app.saved[i].file);
+        marked_row(i, app.queue_focus ? SIZE_MAX : app.saved_index, 66,
+                   332 + (int)(i - first) * 46, 558, app.saved[i].file, saved_file_marked(i));
+    size_t queue_cursor = app.queue_focus && !card ? app.queue_index : SIZE_MAX;
     first = first_visible(app.queue_index, FILE_ROWS);
     for (size_t i = first; i < app.queue_count && i < first + FILE_ROWS; ++i) {
-        if (app.queue[i].install_after_download) {
-            char label[CATALOG_TEXT];
+        char label[CATALOG_TEXT];
+        if (app.queue[i].install_after_download)
             snprintf(label, sizeof(label), tr("↓ + Встановити · %.145s"), tr(app.queue[i].name));
-            row(i, app.queue_focus ? app.queue_index : SIZE_MAX, 677,
-                332 + (int)(i - first) * 46, 537, label);
-        } else {
-            row(i, app.queue_focus ? app.queue_index : SIZE_MAX, 677,
-                332 + (int)(i - first) * 46, 537, app.queue[i].name);
-        }
+        else
+            snprintf(label, sizeof(label), "%s", tr(app.queue[i].name));
+        marked_row(i, queue_cursor, 677, 332 + (int)(i - first) * 46, 537, label, queue_row_marked(i));
     }
     if (!app.saved_count) text(app.small, "Поки немає збережених файлів", 66, 342, 550, gray);
     if (!app.queue_count) text(app.small, "Черга порожня", 677, 342, 535, gray);
     const char *notice = SDL_GetTicks64() < app.deleted_until ? "Файл видалено" : app.notice;
-    text(app.small, notice, 66, 608, 1148, gray);
+    text(app.small, notice, 66, 608, toast_visible() ? 640 : 1148, gray);
 }

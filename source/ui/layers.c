@@ -1,6 +1,7 @@
 #include "layers.h"
 
 #include "app/app.h"
+#include "app/selection.h"
 #include "app/transfer_state.h"
 
 bool layer_open(enum layer layer) {
@@ -14,11 +15,11 @@ bool layer_open(enum layer layer) {
      * exclusions are part of today's order, so they stay. */
     case LAYER_UPDATE_DIALOG:
         return app.update_offered && !app.fullscreen_shot && !app.trailer_open && !app.choose_download &&
-               !app.confirm_install && !app.delete_file[0] && !app.filters_open;
+               !app.confirm_install && !downloads_dialog_open() && !app.filters_open;
     case LAYER_TRAILER: return app.trailer_open;
     case LAYER_FULLSCREEN_SHOT: return app.fullscreen_shot;
     case LAYER_CHOOSE_DOWNLOAD: return app.choose_download;
-    case LAYER_DELETE_FILE: return app.delete_file[0];
+    case LAYER_DELETE_FILE: return downloads_dialog_open();
     case LAYER_SETTINGS: return app.settings_open;
     case LAYER_FILTERS: return app.filters_open;
     }

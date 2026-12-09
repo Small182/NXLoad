@@ -64,22 +64,7 @@
 #include "ui/layers.h"
 #include "ui/toast.h"
 #include "app/selection.h"
-
-/* Only interactive + can request confirmation. The system can forcibly
- * terminate a homebrew app without allowing it to show a dialog. */
-static void request_exit(void) {
-    if (app.download_busy && !app.active_transfer.app_update && transfer_stage() != 0) {
-        app.confirm_exit = true;
-        app.confirm_exit_installing = transfer_stage() == 2;
-        if (app.dimmed) wake_download_screen();
-        return;
-    }
-    if (network_download_active() && !app.active_transfer.app_update) {
-        atomic_store(&app.download.pause_requested, true);
-        atomic_store(&app.download.cancelled, true);
-    }
-    app.close = true;
-}
+#include "ui/panel.h"
 
 /* The layers drawn as a dialog of ui/dialog.c ("+" does nothing there). */
 static bool dialog_layer(enum layer layer) {
@@ -88,9 +73,35 @@ static bool dialog_layer(enum layer layer) {
            layer == LAYER_CHOOSE_DOWNLOAD || layer == LAYER_DELETE_FILE;
 }
 
+/* ZR: «Завантаження» from the catalog, the game page and settings, and
+ * back from «Завантаження». It acts on release, and only when X was not
+ * pressed while it was held (ZR+X marks every row). */
+static bool zr_was_down, zr_armed;
+
+static void track_zr(enum layer top, u64 held) {
+    bool down = held & HidNpadButton_ZR;
+    bool open = top == LAYER_SCREEN || top == LAYER_SETTINGS;
+    if (down && !zr_was_down) zr_armed = open;
+    if (down && (held & HidNpadButton_X)) zr_armed = false;
+    if (!down && zr_was_down && zr_armed && open) {
+        if (app.settings_open) {
+            toggle_settings();
+            open_downloads();
+        } else if (app.screen == DOWNLOADS) {
+            app.screen = app.previous;
+        } else {
+            open_downloads();
+        }
+    }
+    if (!down) zr_armed = false;
+    zr_was_down = down;
+}
+
 void track_dialog(u64 held) {
     if (selection_tick(held)) toast_clear();
     enum layer top = top_layer(input_layers, LAYERS_OF(input_layers));
+    track_zr(top, held);
+    top = top_layer(input_layers, LAYERS_OF(input_layers));
     dialog_track(dialog_layer(top) ? (int)top : 0, held);
 }
 
@@ -98,6 +109,18 @@ void input(u64 buttons) {
     if (!buttons && !dialog_holding()) return;
     enum layer top = top_layer(input_layers, LAYERS_OF(input_layers));
     if (top == LAYER_UPDATING) return;
+    /* The dark screen: any button wakes it, and that press goes nowhere. */
+    if (top == LAYER_DIMMED) {
+        if (buttons) input_dimmed(buttons);
+        return;
+    }
+    /* «−» turns the screen off everywhere: screens, the panel, dialogs.
+     * A playing trailer stops, as leaving the page does; waking shows the page. */
+    if (buttons & HidNpadButton_Minus) {
+        close_trailer();
+        darken_download_screen();
+        return;
+    }
     switch (top) {
     case LAYER_CONFIRM_EXIT: input_confirm_exit(buttons); return;
     case LAYER_CONFIRM_INSTALL: input_confirm_install(buttons); return;
@@ -107,23 +130,19 @@ void input(u64 buttons) {
     default: break;
     }
     if (!buttons) return;
+    /* «+»: the panel on a screen, closes it again; silent elsewhere. */
     if (buttons & HidNpadButton_Plus) {
-        request_exit();
+        if (top == LAYER_SCREEN) panel_show();
+        else if (top == LAYER_PANEL) panel_close();
         return;
     }
     switch (top) {
-    case LAYER_DIMMED: input_dimmed(buttons); return;
+    case LAYER_PANEL: input_panel(buttons); return;
     case LAYER_TRAILER: input_trailer(buttons); return;
     case LAYER_FULLSCREEN_SHOT: input_fullscreen_shot(buttons); return;
     case LAYER_SETTINGS: input_settings(buttons); return;
     case LAYER_FILTERS: input_filters(buttons); return;
     default: break;
-    }
-    /* The screen: the filters are closed here, so "-" is the screen's. */
-    if (buttons & HidNpadButton_Minus) {
-        if (app.screen == DOWNLOADS) darken_download_screen();
-        else toggle_settings();
-        return;
     }
     if (app.screen == DOWNLOADS) { input_downloads(buttons); return; }
     if (app.screen == GAME) { input_game(buttons); return; }
@@ -165,7 +184,7 @@ void draw(void) {
     /* The screen's footer hides under a dialog (design §2.2). */
     hide_help_footer(layer_open(LAYER_CONFIRM_EXIT) || layer_open(LAYER_CONFIRM_INSTALL) ||
                      layer_open(LAYER_UPDATE_DIALOG) || layer_open(LAYER_CHOOSE_DOWNLOAD) ||
-                     layer_open(LAYER_DELETE_FILE));
+                     layer_open(LAYER_DELETE_FILE) || layer_open(LAYER_PANEL));
     enum layer base = top_layer(draw_base_layers, LAYERS_OF(draw_base_layers));
     if (base == LAYER_UPDATING) {
         draw_update_progress();
@@ -180,9 +199,9 @@ void draw(void) {
         return;
     }
     if (base == LAYER_DIMMED) {
+        /* Black over everything, dialogs too: the waking press reaches none. */
         SDL_SetRenderDrawColor(app.renderer, 0, 0, 0, 255);
         SDL_RenderClear(app.renderer);
-        if (layer_open(LAYER_CONFIRM_EXIT)) draw_exit_confirmation();
         SDL_RenderPresent(app.renderer);
         return;
     }
@@ -213,11 +232,15 @@ void draw(void) {
     else if (app.screen == GAME) draw_game();
     else draw_downloads();
     if (app.screen == LIBRARY) {
-        draw_help_footer(app.query[0] ?
-             "A  Відкрити    B  Скинути пошук    X  Пошук    Y  Вибране    L / R  Розділи    ZL  Сортування    −  Налаштування" :
-             "A  Відкрити    B  На початок    X  Пошук    Y  Вибране    L / R  Розділи    ZL  Сортування    −  Налаштування");
+        static const char *const footers[] = {
+            [BACK_SEARCH] = "A  Відкрити    B  Скинути пошук    X  Пошук    Y  Вибране    ZL  Фільтри    L / R  Вкладки    ZR  Завантаження    +  Опції",
+            [BACK_GENRE] = "A  Відкрити    B  Скинути жанр    X  Пошук    Y  Вибране    ZL  Фільтри    L / R  Вкладки    ZR  Завантаження    +  Опції",
+            [BACK_START] = "A  Відкрити    B  На початок    X  Пошук    Y  Вибране    ZL  Фільтри    L / R  Вкладки    ZR  Завантаження    +  Опції",
+            [BACK_EXIT] = "A  Відкрити    B  Вийти    X  Пошук    Y  Вибране    ZL  Фільтри    L / R  Вкладки    ZR  Завантаження    +  Опції",
+        };
+        draw_help_footer(footers[library_back_step()]);
     } else if (app.screen == GAME) {
-        draw_help_footer("← / →  Вкладки    Y  Вибране    B  Назад    ↑  Верхнє меню    −  Налаштування");
+        draw_help_footer("← / →  Вкладки    Y  Вибране    B  Назад    +  Опції");
     } else {
         /* Design §2.7: X marks, Y acts on the marked rows (else the focused
          * one), ZL puts back what Y took off the queue. */
@@ -238,16 +261,17 @@ void draw(void) {
             snprintf(legend, sizeof(legend), "%s%s%s%s%s%s%s%s%s    %s    %s", tr(a), *a ? "    " : "",
                      tr("B  Назад"), markable ? "    " : "", markable ? tr("X  Позначити") : "",
                      y_text[0] ? "    " : "", y_text,
-                     zl_text[0] ? "    " : "", zl_text, tr("← / →  Списки"), tr("−  Вимкнути екран"));
+                     zl_text[0] ? "    " : "", zl_text, tr("L / R  Вкладки"), tr("+  Опції"));
         } else {
             snprintf(legend, sizeof(legend), "%s    %s    %s    %s    %s    %s    %s",
                      tr("A  Встановити / розпакувати"), tr("B  Назад"), tr("X  Позначити"), tr("Y  Видалити…"),
                      tr(app.queue_count || app.download_busy ? "ZL  DBI після черги" : "ZL  Відкрити DBI"),
-                     tr("← / →  Списки"), tr("−  Вимкнути екран"));
+                     tr("L / R  Вкладки"), tr("+  Опції"));
         }
         draw_help_footer(legend);
         toast_draw();
     }
+    if (layer_open(LAYER_PANEL)) draw_panel();
     if (layer_open(LAYER_FILTERS)) draw_filters();
     if (layer_open(LAYER_UPDATE_DIALOG)) draw_update_dialog();
     enum layer dialog = top_layer(draw_panel_layers, LAYERS_OF(draw_panel_layers));

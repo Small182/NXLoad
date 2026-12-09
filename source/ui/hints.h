@@ -11,6 +11,9 @@ void draw_control_hints(TTF_Font *font, const char *message,
 /* align: false/HINTS_LEFT, true/HINTS_RIGHT, or HINTS_CENTER. */
 enum { HINTS_LEFT = 0, HINTS_RIGHT = 1, HINTS_CENTER = 2 };
 void draw_help_footer(const char *message);
+/* One button badge, 30 high, whose right edge is `right`; returns its width
+ * (0 for a name it does not know). */
+int draw_hint_glyph(const char *key, int right, int y, SDL_Color ink);
 /* While a dialog is open the footer is not drawn. */
 void hide_help_footer(bool hidden);
 

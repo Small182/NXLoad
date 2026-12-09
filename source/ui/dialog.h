@@ -50,5 +50,7 @@ void dialog_track(int id, u64 held);
 bool dialog_holding(void);
 enum dialog_result dialog_input(const Dialog *dialog, u64 buttons);
 void dialog_draw(const Dialog *dialog);
+/* A filled rectangle with round corners (the dialog's and the panel's). */
+void round_rect(int x, int y, int w, int h, int radius, SDL_Color color);
 
 #endif

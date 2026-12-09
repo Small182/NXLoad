@@ -147,6 +147,23 @@ void mark_all(bool queue_side) {
     }
 }
 
+bool all_marked(bool queue_side) {
+    prune_marks();
+    size_t count = queue_side ? app.queue_count : app.saved_count;
+    return count && (queue_side ? queue_mark_total : saved_mark_total) == count;
+}
+
+void invert_marks(bool queue_side) {
+    prune_marks();
+    size_t count = queue_side ? app.queue_count : app.saved_count;
+    bool flip[DOWNLOAD_QUEUE_LIMIT > HISTORY_LIMIT ? DOWNLOAD_QUEUE_LIMIT : HISTORY_LIMIT];
+    for (size_t i = 0; i < count; ++i) flip[i] = !(queue_side ? queue_row_marked(i) : saved_file_marked(i));
+    for (size_t i = 0; i < count; ++i) {
+        if (queue_side) set_queue_mark(i, flip[i]);
+        else set_saved_mark(i, flip[i]);
+    }
+}
+
 size_t queue_mark_count(void) {
     size_t n = 0;
     for (size_t i = 0; i < app.queue_count; ++i) n += queue_row_marked(i);

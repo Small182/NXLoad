@@ -96,22 +96,3 @@ void open_downloads(void) {
     app.screen = DOWNLOADS;
 }
 
-bool navigate_header(u64 buttons) {
-    if (!app.top_focus) return false;
-    if (buttons & (left_buttons | right_buttons)) {
-        if (app.screen == DOWNLOADS)
-            app.top_focus = buttons & left_buttons ? TOP_SEARCH : TOP_SETTINGS;
-        else if ((buttons & left_buttons) && app.top_focus > TOP_SEARCH) --app.top_focus;
-        else if ((buttons & right_buttons) && app.top_focus < TOP_SETTINGS) ++app.top_focus;
-    }
-    if (buttons & down_buttons) app.top_focus = TOP_NONE;
-    if (buttons & HidNpadButton_A) {
-        if (app.top_focus == TOP_SETTINGS) toggle_settings();
-        else if (app.top_focus == TOP_DOWNLOADS) open_downloads();
-        else if (app.top_focus == TOP_SEARCH) {
-            app.top_focus = TOP_NONE;
-            input(HidNpadButton_B);
-        }
-    }
-    return true;
-}

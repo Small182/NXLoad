@@ -77,7 +77,8 @@ static void open_trailer(size_t index) {
         TRAILER_LOADING : TRAILER_ERROR;
 }
 
-static void close_trailer(void) {
+void close_trailer(void) {
+    if (!app.trailer_open) return;
     trailer_stop();
     app.trailer_open = false;
 }
@@ -134,19 +135,12 @@ void input_game(u64 buttons) {
         } else strcpy(app.notice, "Не вдалося зберегти «Вибране»");
         return;
     }
-    if (navigate_header(buttons)) return;
     if (buttons & (left_buttons | right_buttons)) {
         if ((buttons & left_buttons) && app.game_tab > GAME_OVERVIEW) --app.game_tab;
         if ((buttons & right_buttons) && app.game_tab < GAME_FILES) ++app.game_tab;
         return;
     }
-    if ((buttons & up_buttons) &&
-        ((app.game_tab == GAME_OVERVIEW && !app.description_scroll) ||
-         app.game_tab == GAME_MEDIA ||
-         (app.game_tab == GAME_FILES && !app.file_scroll && app.file_index <= 1))) {
-        app.top_focus = TOP_DOWNLOADS;
-        return;
-    }
+    /* The header takes no focus (R1-3): Up at the top stays here. */
     if (app.game_tab == GAME_FILES) {
         move_file_selection(buttons);
     } else if (app.game_tab == GAME_MEDIA) {

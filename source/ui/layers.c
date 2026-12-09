@@ -3,6 +3,7 @@
 #include "app/app.h"
 #include "app/selection.h"
 #include "app/transfer_state.h"
+#include "ui/panel.h"
 
 bool layer_open(enum layer layer) {
     switch (layer) {
@@ -22,6 +23,7 @@ bool layer_open(enum layer layer) {
     case LAYER_DELETE_FILE: return downloads_dialog_open();
     case LAYER_SETTINGS: return app.settings_open;
     case LAYER_FILTERS: return app.filters_open;
+    case LAYER_PANEL: return panel_open();
     }
     return false;
 }
@@ -34,18 +36,21 @@ enum layer top_layer(const enum layer *order, size_t count) {
 
 /* The orders as main.c had them at 1acbe78 (line numbers of that commit). */
 
-/* input(), main.c:584-603; "+" (586) sits after confirm exit, and "-" (598)
- * is the screen's when filters are closed. */
+/* input(), main.c:584-603, changed by R1-3: the dimmed screen comes before
+ * the exit dialog, since «−» now darkens over a dialog and the waking press
+ * goes nowhere; the «+» panel sits over the screen and settings. «+» and «−»
+ * are handled in input() itself. */
 const enum layer input_layers[] = {
-    LAYER_UPDATING, LAYER_CONFIRM_EXIT, LAYER_DIMMED, LAYER_CONFIRM_INSTALL,
+    LAYER_UPDATING, LAYER_DIMMED, LAYER_CONFIRM_EXIT, LAYER_CONFIRM_INSTALL,
     LAYER_UPDATE_DIALOG, LAYER_TRAILER, LAYER_FULLSCREEN_SHOT, LAYER_CHOOSE_DOWNLOAD,
-    LAYER_DELETE_FILE, LAYER_SETTINGS, LAYER_FILTERS,
+    LAYER_DELETE_FILE, LAYER_PANEL, LAYER_SETTINGS, LAYER_FILTERS,
 };
 
-/* draw(), main.c:642-673: the update progress, the trailer, the dimmed
- * screen, the full-screen shot, settings, else the screen. */
+/* draw(), main.c:642-673: the update progress, the dimmed screen (R1-3: it
+ * covers everything, the trailer too), the trailer, the full-screen shot,
+ * settings, else the screen. */
 const enum layer draw_base_layers[] = {
-    LAYER_UPDATING, LAYER_TRAILER, LAYER_DIMMED, LAYER_FULLSCREEN_SHOT, LAYER_SETTINGS,
+    LAYER_UPDATING, LAYER_DIMMED, LAYER_TRAILER, LAYER_FULLSCREEN_SHOT, LAYER_SETTINGS,
 };
 
 /* draw() over settings, main.c:675-676. */

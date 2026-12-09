@@ -257,6 +257,14 @@ static void hint_badge(const char *key, int x, int y, int height, SDL_Color ink)
     }
 }
 
+int draw_hint_glyph(const char *key, int right, int y, SDL_Color ink) {
+    const int height = 30;
+    if (!hint_key(key)) return 0;
+    int width = hint_badge_width(key, height);
+    hint_badge(key, right - width, y, height, ink);
+    return width;
+}
+
 typedef struct {
     const char *key, *label;
     int pixels, badge;

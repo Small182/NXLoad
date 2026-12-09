@@ -8,6 +8,7 @@
 #include "ui/input.h"
 #include "app/power.h"
 #include "app/update_flow.h"
+#include "app/transfer_state.h"
 
 static void open_update_details(void) {
     const char *notes = app.update_check.details;
@@ -70,9 +71,20 @@ static void open_installer(void) {
     }
 }
 
+void ask_exit(void) {
+    app.confirm_exit = true;
+    app.confirm_exit_installing = app.download_busy && transfer_stage() == 2;
+}
+
 void input_confirm_exit(u64 buttons) {
     switch (dialog_input(exit_dialog(), buttons)) {
     case DIALOG_ACTION:
+        /* Today's exit path: a network download pauses (the queue file
+         * keeps it for the next start), then NXLoad closes. */
+        if (network_download_active() && !app.active_transfer.app_update) {
+            atomic_store(&app.download.pause_requested, true);
+            atomic_store(&app.download.cancelled, true);
+        }
         app.confirm_exit = false;
         app.close = true;
         break;
@@ -81,8 +93,9 @@ void input_confirm_exit(u64 buttons) {
     }
 }
 
+/* Any button wakes the screen; input() drops that press. */
 void input_dimmed(u64 buttons) {
-    if (buttons & HidNpadButton_Minus) wake_download_screen();
+    if (buttons) wake_download_screen();
 }
 
 void input_confirm_install(u64 buttons) {

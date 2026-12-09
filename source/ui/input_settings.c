@@ -84,7 +84,7 @@ static void change_setting(size_t row, bool activate) {
 }
 
 void input_settings(u64 buttons) {
-    if (buttons & (HidNpadButton_B | HidNpadButton_Minus)) toggle_settings();
+    if (buttons & HidNpadButton_B) toggle_settings();
     else {
         app.settings_row = move(app.settings_row, SETTINGS_ROWS, buttons);
         if (buttons & (HidNpadButton_A | left_buttons | right_buttons))

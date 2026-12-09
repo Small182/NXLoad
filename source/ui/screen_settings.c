@@ -65,5 +65,5 @@ void draw_settings(void) {
         app.update_notice;
     text(app.small, update, 195, 592, 895, blue);
     text(app.small, app.settings_notice, 195, 618, 895, blue);
-    draw_help_footer("A  Обрати    B  Назад    +  Вихід");
+    draw_help_footer("A  Обрати    B  Назад");
 }

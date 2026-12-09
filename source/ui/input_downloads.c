@@ -63,7 +63,6 @@ static void queue_side_zl(void) {
 void input_downloads(u64 buttons) {
     bool queue_side = app.queue_focus || !app.saved_count;
     if (buttons & HidNpadButton_B) {
-        app.top_focus = TOP_NONE;
         app.screen = app.previous;
         return;
     }
@@ -88,7 +87,6 @@ void input_downloads(u64 buttons) {
         }
         return;
     }
-    if (navigate_header(buttons)) return;
     if (buttons & HidNpadButton_X) {
         if (zr_held()) mark_all(queue_side);
         else if (queue_side && !now_focused() && app.queue_count) toggle_mark(true, app.queue_index);
@@ -109,8 +107,8 @@ void input_downloads(u64 buttons) {
     if (buttons & (right_buttons | HidNpadButton_R)) app.queue_focus = true;
     queue_side = app.queue_focus || !app.saved_count;
     if (queue_side && now_focused()) {
-        if (buttons & up_buttons) app.top_focus = TOP_SETTINGS;
-        else if ((buttons & down_buttons) && app.queue_count) {
+        /* The header takes no focus (R1-3): Up stays on «Зараз». */
+        if ((buttons & down_buttons) && app.queue_count) {
             set_now_focus(false);
             app.queue_index = 0;
         }
@@ -118,7 +116,6 @@ void input_downloads(u64 buttons) {
     }
     if ((buttons & up_buttons) && !(app.queue_focus ? app.queue_index : app.saved_index)) {
         if (app.queue_focus && now_present()) set_now_focus(true);
-        else app.top_focus = app.queue_focus ? TOP_SETTINGS : TOP_SEARCH;
         return;
     }
     if (app.queue_focus) app.queue_index = move(app.queue_index, app.queue_count, buttons);

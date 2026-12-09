@@ -78,7 +78,7 @@ enum dialog_result dialog_input(const Dialog *dialog, u64 buttons) {
 }
 
 /* A filled rectangle with round corners, one scan line at a time. */
-static void round_rect(int x, int y, int w, int h, int radius, SDL_Color color) {
+void round_rect(int x, int y, int w, int h, int radius, SDL_Color color) {
     radius = SDL_min(radius, SDL_min(w, h) / 2);
     for (int i = 0; i < radius; ++i) {
         double dy = radius - i - 0.5;

@@ -22,6 +22,7 @@ enum layer {
     LAYER_DELETE_FILE,
     LAYER_SETTINGS,
     LAYER_FILTERS,
+    LAYER_PANEL,           /* the «+» panel (R1-3) */
 };
 
 bool layer_open(enum layer layer);
@@ -32,7 +33,7 @@ enum layer top_layer(const enum layer *order, size_t count);
 #define LAYERS_OF(order) (sizeof(order) / sizeof((order)[0]))
 
 /* One order per decision; the sizes are checked against the definitions. */
-extern const enum layer input_layers[11];          /* input() */
+extern const enum layer input_layers[12];          /* input() */
 extern const enum layer draw_base_layers[5];       /* draw(): what is drawn beneath */
 extern const enum layer draw_settings_layers[2];   /* draw(): the dialog over settings */
 extern const enum layer draw_panel_layers[3];      /* draw(): the dialog over a screen */

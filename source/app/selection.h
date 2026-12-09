@@ -30,6 +30,10 @@ bool saved_file_marked(size_t index);
 void toggle_mark(bool queue_side, size_t index);
 /* ZR+X: every row marked → clear them, else mark every row. */
 void mark_all(bool queue_side);
+/* Every row of that list is marked (the panel's «Зняти позначки»). */
+bool all_marked(bool queue_side);
+/* The panel's «Обернути позначки»: marked rows clear, the others mark. */
+void invert_marks(bool queue_side);
 size_t queue_mark_count(void);
 size_t saved_mark_count(uint64_t *bytes);
 

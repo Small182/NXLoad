@@ -12,12 +12,20 @@
 #include "app/update_flow.h"
 #include "ui/screen_library.h"
 #include "ui/input_settings.h"
+#include "ui/input_dialogs.h"
 
 static void select_genre(size_t genre) {
     app.favorites_open = genre == FAVORITES_TAB;
     app.genre = app.favorites_open ? 0 : genre;
     app.sort = app.genre_sort[app.genre];
     rebuild_view(NULL);
+}
+
+enum back_step library_back_step(void) {
+    if (app.query[0]) return BACK_SEARCH;
+    if (current_genre_tab() != 0) return BACK_GENRE;
+    if (app.game_index || app.grid_scroll || app.genre_focus) return BACK_START;
+    return BACK_EXIT;
 }
 
 static void next_genre_tab(bool right) {
@@ -31,21 +39,9 @@ static void move_in_library(u64 buttons) {
         next_genre_tab((buttons & HidNpadButton_R) != 0);
         return;
     }
-    if (app.top_focus) {
-        if ((buttons & left_buttons) && app.top_focus > TOP_SEARCH) --app.top_focus;
-        if ((buttons & right_buttons) && app.top_focus < TOP_SETTINGS) ++app.top_focus;
-        if (buttons & down_buttons) {
-            app.top_focus = TOP_NONE;
-            app.genre_focus = true;
-        }
-        return;
-    }
     if (app.genre_focus) {
         if (buttons & (left_buttons | right_buttons)) next_genre_tab((buttons & right_buttons) != 0);
-        if (buttons & up_buttons) {
-            app.top_focus = current_genre_tab() >= TAB_COUNT - 2 ? TOP_SETTINGS : TOP_SEARCH;
-            app.genre_focus = false;
-        }
+        /* The header takes no focus: Up stays on the genre row. */
         if (buttons & (down_buttons | HidNpadButton_A)) app.genre_focus = false;
         return;
     }
@@ -104,22 +100,22 @@ void input_library(u64 buttons) {
         app.filters_open = true;
         return;
     }
-    if (app.top_focus && (buttons & HidNpadButton_A)) {
-        if (app.top_focus == TOP_SETTINGS) { toggle_settings(); return; }
-        if (app.top_focus == TOP_DOWNLOADS) { open_downloads(); return; }
-        buttons = HidNpadButton_X;
-    }
+    /* B climbs: search cleared → genre cleared → first game → M1. */
     if (buttons & HidNpadButton_B) {
-        if (app.query[0]) {
+        switch (library_back_step()) {
+        case BACK_SEARCH:
             app.query[0] = 0;
             rebuild_view(NULL);
-        } else {
+            break;
+        case BACK_GENRE: select_genre(genre_tabs[0]); break;
+        case BACK_START:
             app.game_index = 0;
             app.grid_scroll = 0;
             app.prefetch_at = 0;
+            break;
+        case BACK_EXIT: ask_exit(); break;
         }
         app.genre_focus = false;
-        app.top_focus = TOP_NONE;
         return;
     }
     if ((buttons & HidNpadButton_Y) && app.game_count && !app.top_focus && !app.genre_focus) {

@@ -49,6 +49,7 @@
 #include "app/queue.h"
 #include "app/saved.h"
 #include "app/update_flow.h"
+#include "ui/screen_library.h"
 
 
 static const u64 up_buttons = HidNpadButton_Up | HidNpadButton_StickLUp;
@@ -344,7 +345,7 @@ static void move_file_selection(u64 buttons) {
         select_file_action(rows[index].file);
 }
 
-static size_t current_genre_tab(void) {
+size_t current_genre_tab(void) {
     if (app.favorites_open) return TAB_COUNT - 1;
     for (size_t i = 0; i < TAB_COUNT; ++i)
         if (genre_tabs[i] == app.genre) return i;
@@ -358,7 +359,7 @@ static void select_genre(size_t genre) {
     rebuild_view(NULL);
 }
 
-static int tab_left(size_t tab) {
+int tab_left(size_t tab) {
     int left = 40;
     for (size_t i = 0; i < tab; ++i) left += tab_widths[i] + 12;
     return left;
@@ -1164,115 +1165,6 @@ static void fit_cover(SDL_Texture *texture, int x, int y, int width, int height)
     SDL_RenderCopy(app.renderer, texture, NULL, &dst);
 }
 
-static void draw_grid_cover(SDL_Texture *cover, int x, int y, int size) {
-    int w, h;
-    if (!cover || SDL_QueryTexture(cover, NULL, NULL, &w, &h) || w <= 0 || h <= 0) {
-        rect(x, y, size, size, panel);
-        return;
-    }
-    int edge = SDL_min(w, h);
-    SDL_Rect src = {(w - edge) / 2, (h - edge) / 2, edge, edge};
-    SDL_Rect dst = {x, y, size, size};
-    SDL_RenderCopy(app.renderer, cover, &src, &dst);
-}
-
-static void draw_favorite_star(int x, int y) {
-    static const SDL_Point points[] = {
-        {14, 14}, {14, 0}, {18, 9}, {28, 10}, {21, 17}, {23, 27},
-        {14, 22}, {5, 27}, {7, 17}, {0, 10}, {10, 9},
-    };
-    static const int triangles[] = {
-        0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 5, 0, 5, 6,
-        0, 6, 7, 0, 7, 8, 0, 8, 9, 0, 9, 10, 0, 10, 1,
-    };
-    SDL_Vertex vertices[sizeof(points) / sizeof(*points)] = {0};
-    for (size_t i = 0; i < sizeof(vertices) / sizeof(*vertices); ++i) {
-        vertices[i].position = (SDL_FPoint){x + points[i].x + 1, y + points[i].y + 2};
-        vertices[i].color = (SDL_Color){40, 25, 8, 255};
-    }
-    SDL_RenderGeometry(app.renderer, NULL, vertices, sizeof(vertices) / sizeof(*vertices),
-                       triangles, sizeof(triangles) / sizeof(*triangles));
-    for (size_t i = 0; i < sizeof(vertices) / sizeof(*vertices); ++i) {
-        vertices[i].position.x -= 1;
-        vertices[i].position.y -= 2;
-        vertices[i].color = (SDL_Color){255, 201, 75, 255};
-    }
-    SDL_RenderGeometry(app.renderer, NULL, vertices, sizeof(vertices) / sizeof(*vertices),
-                       triangles, sizeof(triangles) / sizeof(*triangles));
-}
-
-static void draw_library(void) {
-    for (size_t i = 0; i < TAB_COUNT; ++i) {
-        int x = tab_left(i), width = tab_widths[i];
-        bool active = current_genre_tab() == i;
-        if (active) {
-            rect(x, TAB_Y, width, TAB_HEIGHT, selected);
-            rect(x, TAB_Y + TAB_HEIGHT - 3, width, 3, blue);
-            if (app.genre_focus) rect(x, TAB_Y, 3, TAB_HEIGHT, blue);
-        }
-        const char *label = genre_tabs[i] == FAVORITES_TAB ? "Вибране" :
-                            i ? genre_names[genre_tabs[i]] : "Усі";
-        centered_text(app.normal, label,
-                      x + 8, TAB_Y + 7, width - 16, active ? white : gray);
-    }
-    const SDL_Rect viewport = {0, GRID_VIEW_TOP, 1280, GRID_VIEW_BOTTOM - GRID_VIEW_TOP};
-    SDL_RenderSetClipRect(app.renderer, &viewport);
-    for (size_t i = grid_first(), end = grid_end(); i < end; ++i) {
-        const CatalogEntry *entry = &app.entries[app.rows[i]];
-        bool active = i == app.game_index && !app.genre_focus && !app.top_focus;
-        int size = active ? GRID_WIDTH : GRID_THUMB_SIZE;
-        int inset = (GRID_WIDTH - size) / 2;
-        int x = GRID_X + (int)(i % GRID_COLUMNS) * GRID_STEP_X + inset;
-        int y = GRID_Y + (int)(i / GRID_COLUMNS) * GRID_STEP_Y - app.grid_scroll + inset;
-        draw_grid_cover(cover_texture(entry_game(entry), entry->metadata), x, y, size);
-        if (app.favorites_count) {
-            char key[CATALOG_TEXT];
-            make_favorite_key(key, entry_title(entry));
-            if (favorite_index(key) < app.favorites_count) draw_favorite_star(x + 8, y + 8);
-        }
-        unsigned rating = entry->metadata ? entry->metadata->rating : 0;
-        char score[12] = "—";
-        if (rating) snprintf(score, sizeof(score), "%u.%u", rating / 10, rating % 10);
-        int badge_x = x + size - 48, badge_y = y + size - 48;
-        SDL_Color badge = panel;
-        badge.a = 235;
-        SDL_SetRenderDrawBlendMode(app.renderer, SDL_BLENDMODE_BLEND);
-        rect(badge_x, badge_y, 42, 42, badge);
-        SDL_SetRenderDrawBlendMode(app.renderer, SDL_BLENDMODE_NONE);
-        centered_text(app.small, score, badge_x, badge_y + 11, 42, rating ? white : gray);
-        if (active) {
-            SDL_SetRenderDrawColor(app.renderer, blue.r, blue.g, blue.b, blue.a);
-            for (int i = 2; i <= 5; ++i) {
-                SDL_Rect outline = {x - i, y - i, size + 2 * i, size + 2 * i};
-                SDL_RenderDrawRect(app.renderer, &outline);
-            }
-        }
-    }
-    SDL_RenderSetClipRect(app.renderer, NULL);
-    if (app.game_count) {
-        const CatalogEntry *entry = &app.entries[app.rows[app.game_index]];
-        text(app.normal, entry_title(entry), 40, 593, 905, white);
-        text(app.small, app.cover_issue_until > SDL_GetTicks64() ?
-             app.cover_issue : app.notice, 1000, 593, 240, blue);
-    } else if (!app.index_busy) {
-        text(app.normal, app.favorites_open ? "У вибраному немає ігор" :
-             app.entry_count ? "Ігор за цими фільтрами не знайдено" : "Каталог порожній",
-             48, 176, 790, gray);
-    }
-    char count[192];
-    snprintf(count, sizeof(count), tr("Всього ігор: %zu"), app.entry_count);
-    text(app.small, count, 40, 631, 300, gray);
-    if (app.genre || app.favorites_open) {
-        snprintf(count, sizeof(count), "%s: %zu", tr(app.favorites_open ? "Вибране" : genre_names[app.genre]), app.genre_count);
-        text(app.small, count, 340, 631, 340, gray);
-    }
-    if (app.query[0]) {
-        snprintf(count, sizeof(count), tr("Знайдено: %zu"), app.game_count);
-        text(app.small, count, (app.genre || app.favorites_open) ? 700 : 340, 631, 230, gray);
-    }
-    right_text(app.small, sort_names[app.sort], 1000, 621, 240, blue);
-}
-
 static void draw_settings(void) {
     static const char *const labels[] = {
         "Дія з файлом за замовчуванням", "Видаляти архів після розпакування",
@@ -1328,20 +1220,6 @@ static void draw_settings(void) {
     text(app.small, update, 195, 592, 895, blue);
     text(app.small, app.settings_notice, 195, 618, 895, blue);
     draw_help_footer("A  Обрати    B  Назад    +  Вихід");
-}
-
-static void draw_filters(void) {
-    rect(226, 165, 828, 360, panel);
-    rect(226, 165, 828, 3, blue);
-    text(app.large, "Сортування та жанри", 253, 190, 780, white);
-    char line[192];
-    snprintf(line, sizeof(line), tr("Порядок     ‹  %s  ›"), tr(sort_names[app.draft_sort]));
-    row(0, app.filter_row, 253, 270, 774, line);
-    snprintf(line, sizeof(line), tr("Жанр        ‹  %s  ›"), tr(genre_names[app.draft_genre]));
-    row(1, app.filter_row, 253, 327, 774, line);
-    draw_control_hints(app.small, "← / →  Змінити", 263, 417, 747, gray, false);
-    draw_control_hints(app.small, "A  Застосувати", 263, 458, 386, blue, false);
-    draw_control_hints(app.small, "B  Назад", 675, 458, 352, gray, false);
 }
 
 static void draw_cover(void) {

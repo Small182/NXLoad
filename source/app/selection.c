@@ -279,11 +279,27 @@ bool queue_y(char *toast, size_t size) {
     return false;
 }
 
+/* M3 over «Зараз» asks about a download in progress. The transfer keeps
+ * going while it asks; once it is past the download (complete, installing,
+ * gone) there is no part left to cancel, so the question goes away instead
+ * of staying on screen with a hold A that would do nothing. */
+static void drop_stale_cancel(void) {
+    if (!cancel_open || cancel_total != 1) return;
+    const DownloadRequest *row = &cancel_set[0];
+    if (queued(row, NULL)) return;
+    if (now_present() && same_transfer(row, &app.active_transfer) &&
+        (app.download_paused || network_download_active()))
+        return;
+    cancel_open = false;
+}
+
 bool cancel_dialog_open(void) {
+    drop_stale_cancel();
     return cancel_open;
 }
 
 bool downloads_dialog_open(void) {
+    drop_stale_cancel();
     return cancel_open || delete_open;
 }
 

@@ -52,7 +52,7 @@ void draw_library(void) {
         int inset = (GRID_WIDTH - size) / 2;
         int x = GRID_X + (int)(i % GRID_COLUMNS) * GRID_STEP_X + inset;
         int y = GRID_Y + (int)(i / GRID_COLUMNS) * GRID_STEP_Y - app.grid_scroll + inset;
-        draw_grid_cover(cover_texture(entry_game(entry), entry->metadata), x, y, size);
+        draw_grid_cover(cover_peek(entry_game(entry), entry->metadata), x, y, size);
         if (app.favorites_count) {
             char key[CATALOG_TEXT];
             make_favorite_key(key, entry_title(entry));

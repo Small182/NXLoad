@@ -1171,12 +1171,18 @@ static void prepare_frame(void) {
         return;
     }
     if (app.dimmed) return;
-    if (app.fullscreen_shot) return;
+    if (app.fullscreen_shot) {
+        touch_screenshot();
+        return;
+    }
     if (app.settings_open) return;
     if (app.screen == LIBRARY) {
+        touch_library_covers();
     } else if (app.screen == GAME) {
+        touch_game_cover();
         if (app.game_tab == GAME_OVERVIEW) {
         } else if (app.game_tab == GAME_MEDIA) {
+            touch_screenshot();
         } else {
             FileRow rows[CATALOG_SOURCE_COUNT * (CATALOG_FILE_COUNT + 2)];
             size_t count = file_rows(rows);

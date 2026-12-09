@@ -27,7 +27,7 @@ static void fit_cover(SDL_Texture *texture, int x, int y, int width, int height)
 
 static void draw_cover(void) {
     rect(56, 127, 308, 308, background);
-    SDL_Texture *cover = cover_texture(&app.active_game, app.active_metadata);
+    SDL_Texture *cover = cover_peek(&app.active_game, app.active_metadata);
     fit_cover(cover, 56, 127, 308, 308);
     if (favorite_index(app.favorite_key) < app.favorites_count) draw_favorite_star(64, 135);
     unsigned rating = app.active_metadata ? app.active_metadata->rating : 0;
@@ -81,14 +81,14 @@ static void draw_game_overview(void) {
 }
 
 void draw_game_screenshots(void) {
-    if (!app.gallery.count) {
+    if (!screenshot_shown()) {
         const char *status = app.gallery_busy || !app.gallery_requested ||
             (app.catalog_busy[CATALOG_ROMSHQ] && !use_romsns_page_media()) ? "Пошук скриншотів…" :
             app.gallery.issue[0] ? app.gallery.issue : "Скриншоти недоступні";
         text(app.normal, status, 430, 273, 769, gray);
         return;
     }
-    CachedCover *shot = find_cover(app.gallery.screenshots[app.screenshot_index]);
+    const CachedCover *shot = cover_peek_url(app.gallery.screenshots[app.screenshot_index]);
     SDL_Texture *texture = shot ? shot->texture : NULL;
     if (texture && app.fullscreen_shot) {
         fit_cover(texture, 0, 0, 1280, 720);

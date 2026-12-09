@@ -122,6 +122,27 @@ static const char *missing_cover(const Game *game, const CatalogMetadata *metada
     return NULL;
 }
 
+/* The slot lookup_cover would return for url, without its effects: reads no
+ * clock and writes nothing. The draw code uses only the peeks; the lookups
+ * that mark a cover used ran in touch_frame_covers() before drawing. */
+const CachedCover *cover_peek_url(const char *url) {
+    if (!url[0]) return NULL;
+    for (size_t i = 0; i < COVER_SLOTS; ++i)
+        if (!strcmp(app.covers[i].url, url)) return &app.covers[i];
+    return NULL;
+}
+
+/* cover_texture's answer, as a pure lookup. */
+SDL_Texture *cover_peek(const Game *game, const CatalogMetadata *metadata) {
+    const char *urls[3];
+    cover_urls(game, metadata, urls);
+    for (size_t i = 0; i < 3; ++i) {
+        const CachedCover *cover = cover_peek_url(urls[i]);
+        if (cover && cover->texture) return cover->texture;
+    }
+    return NULL;
+}
+
 SDL_Texture *cover_texture(const Game *game, const CatalogMetadata *metadata) {
     const char *urls[3];
     cover_urls(game, metadata, urls);
@@ -130,6 +151,24 @@ SDL_Texture *cover_texture(const Game *game, const CatalogMetadata *metadata) {
         if (cover && cover->texture) return cover->texture;
     }
     return NULL;
+}
+
+/* The cover lookups a frame makes, in the order the draw code used to make
+ * them: each marks a shown cover used (its LRU time) or drops a slot that
+ * waited too long for its texture. Called by prepare_frame() before drawing. */
+void touch_library_covers(void) {
+    for (size_t i = grid_first(), end = grid_end(); i < end; ++i) {
+        const CatalogEntry *entry = &app.entries[app.rows[i]];
+        cover_texture(entry_game(entry), entry->metadata);
+    }
+}
+
+void touch_game_cover(void) {
+    cover_texture(&app.active_game, app.active_metadata);
+}
+
+void touch_screenshot(void) {
+    if (screenshot_shown()) find_cover(app.gallery.screenshots[app.screenshot_index]);
 }
 
 static bool uses_cover(const Game *game, const CatalogMetadata *metadata, const char *url) {

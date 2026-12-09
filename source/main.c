@@ -310,29 +310,30 @@ static void touch_swipe(int y, int dx, int dy) {
 }
 
 static void touch_tap(int x, int y) {
-    if (app.confirm_exit) {
+    enum layer top = top_layer(touch_tap_layers, LAYERS_OF(touch_tap_layers));
+    if (top == LAYER_CONFIRM_EXIT) {
         if (x >= 224 && x < 1050 && y >= 417 && y < 490)
             input(x < 640 ? HidNpadButton_A : HidNpadButton_B);
         return;
     }
-    if (app.confirm_install) {
+    if (top == LAYER_CONFIRM_INSTALL) {
         if (x >= 224 && x < 1050 && y >= 417 && y < 490)
             input(x < 640 ? HidNpadButton_A : HidNpadButton_B);
         return;
     }
-    if (app.trailer_open) {
+    if (top == LAYER_TRAILER) {
         if (x < 175 && y < 90) close_trailer();
         else if (y >= 652 && x > 1010 && app.trailers.count > 1) step_trailer(x >= 1140);
         else toggle_trailer();
         return;
     }
-    if (app.fullscreen_shot) {
+    if (top == LAYER_FULLSCREEN_SHOT) {
         if (x < 150 && y < 90) app.fullscreen_shot = false;
         else if (x < 240) step_screenshot(false);
         else if (x > 1040) step_screenshot(true);
         return;
     }
-    if (update_dialog_visible()) {
+    if (top == LAYER_UPDATE_DIALOG) {
         if (app.update_details_open) {
             if (x >= 820 && x < 1104 && y >= 567 && y < 608) app.update_details_open = false;
         } else if (x >= 224 && x < 1050 && y >= 418 && y < 488) {
@@ -342,12 +343,12 @@ static void touch_tap(int x, int y) {
         }
         return;
     }
-    if (app.delete_file[0]) {
+    if (top == LAYER_DELETE_FILE) {
         if (x >= 224 && x < 1050 && y >= 417 && y < 490)
             input(x < 640 ? HidNpadButton_A : HidNpadButton_B);
         return;
     }
-    if (app.choose_download) {
+    if (top == LAYER_CHOOSE_DOWNLOAD) {
         if (x >= 225 && x < 1055 && ((y >= 324 && y < 366) || (y >= 384 && y < 426))) {
             app.download_choice = y >= 384;
             input(HidNpadButton_A);
@@ -356,7 +357,7 @@ static void touch_tap(int x, int y) {
         }
         return;
     }
-    if (app.filters_open) {
+    if (top == LAYER_FILTERS) {
         if (x >= 253 && x < 1027 && y >= 270 && y < 369) {
             app.filter_row = y >= 327;
             input(x < 640 ? HidNpadButton_Left : HidNpadButton_Right);
@@ -368,7 +369,7 @@ static void touch_tap(int x, int y) {
     const bool downloads = app.screen == DOWNLOADS;
     const bool back_hit = x >= COMPACT_BACK_X && x < COMPACT_BACK_X + COMPACT_BACK_WIDTH;
     const bool settings_hit = x >= SETTINGS_X && x < SETTINGS_END;
-    if (app.settings_open) {
+    if (top == LAYER_SETTINGS) {
         if (y >= TOP_Y && y < TOP_Y + TOP_HEIGHT &&
             (back_hit || settings_hit)) {
             toggle_settings();

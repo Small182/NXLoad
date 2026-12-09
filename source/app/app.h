@@ -12,6 +12,7 @@
 
 #include "catalog.h"
 #include "game_info.h"
+#include "port_ledger.h"
 #include "storage.h"
 #include "settings.h"
 #include "novelty.h"
@@ -113,6 +114,9 @@ typedef struct {
     GameFileSource source;
     bool unpack, install_local, install_after_download, app_update, homebrew_port;
     UpdateBuild update;
+    // A homebrew port's owner id (port_ledger.h), empty for none. Last, so
+    // a queue saved before it was added still loads (queue_file.c).
+    char port_owner[PORT_OWNER_SIZE];
 } DownloadRequest;
 
 typedef struct {

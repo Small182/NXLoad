@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "unpack.h"
+#include "port_journal.h"
 #include "port_ledger.h"
 #include "storage.h"
 #include "platform/log.h"
@@ -27,7 +28,8 @@
 // What publication does with a port asset; decided by check_port_assets().
 typedef enum {
     PORT_WRITE,   // the destination is absent
-    PORT_ADOPT,   // the destination already holds the staged bytes
+    PORT_SAME,    // the destination already holds the staged bytes, recorded for this owner
+    PORT_LEAVE,   // the destination already holds the staged bytes, not ours: not recorded
     PORT_REPLACE, // the destination is ours and unchanged since we wrote it
     PORT_KEEP,    // the destination is ours but the user changed it
 } PortAction;
@@ -195,8 +197,9 @@ static void backup_path(char path[BACKUP_PATH], const ExtractedFile *output) {
     snprintf(path, BACKUP_PATH, "%s" BACKUP_SUFFIX, output->temporary);
 }
 
-static void clean_outputs(ExtractedFile *outputs, size_t count, const char **error, FichierJob *job) {
-    bool rollback = *error != NULL;
+// Rolls back (on *error) or removes the backups; false when a backup is left.
+static bool clean_outputs(ExtractedFile *outputs, size_t count, const char **error, FichierJob *job) {
+    bool rollback = *error != NULL, clean = true;
     // Reverse publication order so repeated paths recover their original contents.
     while (count) {
         ExtractedFile *output = &outputs[--count];
@@ -205,15 +208,18 @@ static void clean_outputs(ExtractedFile *outputs, size_t count, const char **err
         if (output->backed_up) {
             char backup[BACKUP_PATH];
             backup_path(backup, output);
-            if (!rollback) unlink(backup);
-            else if (!removed || rename(backup, output->destination)) {
+            if (!rollback) {
+                if (unlink(backup) && errno != ENOENT) clean = false;
+            } else if (!removed || rename(backup, output->destination)) {
                 *error = "Не вдалося відновити файл порту. Резервну копію збережено.";
                 entry_detail(job, "BACKUP", backup);
+                clean = false;
             }
         }
         if (!output->published && output->temporary[0]) unlink(output->temporary);
     }
     free(outputs);
+    return clean;
 }
 
 static bool hash_file(const char *path, uint64_t *size, unsigned char hash[PORT_LEDGER_HASH],
@@ -260,7 +266,7 @@ static const char *publish_port_asset(ExtractedFile *output, FichierJob *job, un
         if (output->action == PORT_WRITE) return PORT_FILES_MOVED;
         if (same_output(output, buffer, &job->cancelled)) return NULL;
         if (atomic_load(&job->cancelled)) return "Розпакування скасовано";
-        if (output->action == PORT_ADOPT) return PORT_FILES_MOVED;
+        if (output->action == PORT_SAME || output->action == PORT_LEAVE) return PORT_FILES_MOVED;
         const PortLedgerEntry *record = port_ledger_find(ledger, output->key);
         bool io_error = false;
         if (!record || !owned_unchanged(output, record, buffer, &job->cancelled, &io_error)) {
@@ -290,6 +296,23 @@ static bool forbidden_port_path(const char *relative) {
     return relative[0] == '.' || (first == 6 && !strncasecmp(relative, "nxload", 6)) ||
            !strcasecmp(relative, "NXLoad.nro") || !strcasecmp(relative, "NXLoad.nro.new") ||
            !strcasecmp(relative, "NXLoad.nro.bak");
+}
+
+static char running_nro[PORT_LEDGER_KEY]; // key of the running NRO, or ""
+
+void unpack_set_running_nro(const char *path) {
+    const char *prefix = NXLOAD_SWITCH_DIR "/";
+    size_t length = strlen(prefix);
+    running_nro[0] = 0;
+    if (path && !strncasecmp(path, prefix, length) && !port_ledger_key(path + length, running_nro))
+        running_nro[0] = 0;
+}
+
+// The running NRO or one of the files the app update writes next to it.
+static bool running_nro_path(const char *key) {
+    size_t length = strlen(running_nro);
+    return length && !strncmp(key, running_nro, length) &&
+           (!key[length] || !strcmp(key + length, ".new") || !strcmp(key + length, ".bak"));
 }
 
 // 1: a folder on the way to the destination is a file or a link; -1: lstat failed.
@@ -330,7 +353,7 @@ static const char *check_port_assets(FichierJob *job, PortAssets *assets, const 
         ExtractedFile *output = &assets->files[i];
         if (!port_ledger_key(output->destination + sizeof(NXLOAD_SWITCH_DIR), output->key))
             return "Неприпустимий шлях файлу порту";
-        if (forbidden_port_path(output->key))
+        if (forbidden_port_path(output->key) || running_nro_path(output->key))
             return refuse_port(job, "Порт не встановлено: архів пише в заборонене місце. Нічого не змінено.",
                                output);
     }
@@ -375,6 +398,11 @@ static const char *check_port_assets(FichierJob *job, PortAssets *assets, const 
                                     "Нічого не змінено.", output);
     }
 
+    // Decide each file (the table in ARCHITECTURE.md); the files this owner
+    // may not replace are all named in one refusal.
+    const char *owner = job->port_owner ? job->port_owner : "";
+    char refused[sizeof(job->tls_detail)] = "";
+    size_t refused_count = 0;
     for (size_t i = 0; i < assets->count; ++i) {
         ExtractedFile *output = &assets->files[i];
         struct stat existing;
@@ -386,15 +414,23 @@ static const char *check_port_assets(FichierJob *job, PortAssets *assets, const 
             output->action = PORT_WRITE;
             continue;
         }
+        const PortLedgerEntry *record = S_ISREG(existing.st_mode) ? port_ledger_find(ledger, output->key) : NULL;
+        bool may_replace = port_may_replace(record, owner);
         if (S_ISREG(existing.st_mode) && same_output(output, buffer, &job->cancelled)) {
-            output->action = PORT_ADOPT;
+            // An identical file is never claimed: recorded only if already ours.
+            output->action = may_replace ? PORT_SAME : PORT_LEAVE;
             continue;
         }
         if (atomic_load(&job->cancelled)) return "Розпакування скасовано";
-        const PortLedgerEntry *record = S_ISREG(existing.st_mode) ? port_ledger_find(ledger, output->key) : NULL;
-        if (!record)
-            return refuse_port(job, "Порт не встановлено: файл уже є і не належить цьому порту. "
-                                    "Нічого не змінено.", output);
+        if (!may_replace) {
+            log_info("port file not ours: %s", output->key);
+            size_t used = strlen(refused);
+            if (used + 3 < sizeof(refused))
+                snprintf(refused + used, sizeof(refused) - used, "%s%s", refused_count ? ", " : "",
+                         output->destination);
+            ++refused_count;
+            continue;
+        }
         bool io_error = false;
         output->action = owned_unchanged(output, record, buffer, &job->cancelled, &io_error) ?
             PORT_REPLACE : PORT_KEEP;
@@ -404,21 +440,31 @@ static const char *check_port_assets(FichierJob *job, PortAssets *assets, const 
             return "Не вдалося зберегти попередній файл порту";
         }
     }
+    if (refused_count) {
+        char label[32];
+        snprintf(label, sizeof(label), refused_count > 1 ? "SWITCH x%zu" : "SWITCH", refused_count);
+        entry_detail(job, label, refused);
+        log_info("port archive refused: %zu files of another port or not written by NXLoad", refused_count);
+        return "Порт не встановлено: ці файли належать іншому порту або записані не NXLoad. "
+               "Перемістіть або видаліть їх і спробуйте знову. Нічого не змінено.";
+    }
     return NULL;
 }
 
 // After a successful publication: what the archive now owns. A failure only
-// logs: the files are in place, a later update may be refused once.
-static size_t record_port_assets(const PortAssets *assets, PortLedger *ledger) {
+// logs (`saved` false): the files are in place, a later update may be
+// refused once, and the journal stays to retry the records.
+static size_t record_port_assets(const PortAssets *assets, PortLedger *ledger, const char *owner, bool *saved) {
     size_t kept = 0;
     bool ok = true;
     for (size_t i = 0; i < assets->count; ++i) {
         const ExtractedFile *output = &assets->files[i];
         if (output->action == PORT_KEEP) ++kept;
-        else ok = port_ledger_set(ledger, output->key, output->size, output->hash) && ok;
+        else if (output->action != PORT_LEAVE)
+            ok = port_ledger_set(ledger, output->key, output->size, output->hash, owner) && ok;
     }
-    if (!ok || !port_ledger_save(ledger))
-        log_error("port ledger not saved: %zu entries", ledger->count);
+    *saved = ok && port_ledger_save(ledger);
+    if (!*saved) log_error("port ledger not saved: %zu entries", ledger->count);
     if (kept) log_info("port installed, kept %zu files changed by the user", kept);
     return kept;
 }
@@ -593,6 +639,47 @@ done:
     return error;
 }
 
+#define PORT_JOURNAL_REFUSED "Порт не встановлено: попереднє встановлення порту перервано, і його не вдалося " \
+    "завершити. Резервні копії збережено. Нічого не змінено."
+
+// The journal of the files this install writes or replaces (none: no
+// journal, *written stays false). The replaced records are those
+// check_port_assets() read; publish_port_asset() replaces nothing else.
+static const char *write_port_journal(const PortAssets *assets, const PortLedger *ledger, const char *owner,
+                                      const char *staging, bool committed, bool *written) {
+    PortJournalLine *lines = calloc(assets->count, sizeof(*lines));
+    char (*backups)[BACKUP_PATH] = calloc(assets->count, sizeof(*backups));
+    size_t count = 0;
+    bool ok = lines && backups;
+    for (size_t i = 0; ok && i < assets->count; ++i) {
+        const ExtractedFile *output = &assets->files[i];
+        if (output->action != PORT_WRITE && output->action != PORT_REPLACE) continue;
+        PortJournalLine *line = &lines[count];
+        line->replace = output->action == PORT_REPLACE;
+        line->destination = output->destination;
+        line->temporary = output->temporary;
+        line->size = output->size;
+        line->hash = output->hash;
+        if (line->replace) {
+            backup_path(backups[count], output);
+            line->backup = backups[count];
+            line->replaced = port_ledger_find(ledger, output->key);
+            ok = line->replaced != NULL;
+        }
+        ++count;
+    }
+    if (ok && count) {
+        PortJournal journal = {owner, staging, lines, count};
+        ok = port_journal_write(&journal, committed);
+        *written = *written || ok;
+    }
+    free(lines);
+    free(backups);
+    if (ok) return NULL;
+    log_error("port journal not saved (%s)", committed ? "committed" : "publishing");
+    return "Не вдалося записати журнал встановлення порту";
+}
+
 const char *unpack_archive(FichierJob *job, const char *path, const char *directory,
                        UnpackedPackages *packages) {
     job->tls_detail[0] = 0;
@@ -612,6 +699,11 @@ const char *unpack_archive(FichierJob *job, const char *path, const char *direct
     bool staged = false;
     PortLedger ledger = {0};
     size_t kept = 0;
+    bool journal_written = false, ledger_saved = false;
+    char journal_folder[PORT_JOURNAL_PATH_SIZE];
+    // A journal an earlier install left is settled first; if it cannot be,
+    // no port install may touch /switch until it is (packages still go).
+    bool journal_blocked = inspect_port && !port_journal_recover(journal_folder);
     if (!reader || !outputs || !buffer) goto done;
     if (archive_read_support_format_rar(reader) != ARCHIVE_OK ||
         archive_read_support_format_rar5(reader) != ARCHIVE_OK ||
@@ -706,10 +798,16 @@ const char *unpack_archive(FichierJob *job, const char *path, const char *direct
         if (strcasecmp(ext, ".nsp") && strcasecmp(ext, ".xci"))
             error = "Для встановлення порту потрібен пакет NSP або XCI";
     }
+    if (!error && assets.count && journal_blocked) {
+        error = PORT_JOURNAL_REFUSED;
+        entry_detail(job, "BACKUP", journal_folder);
+    }
     if (!error && assets.count) {
         error = port_ledger_load(&ledger) ? check_port_assets(job, &assets, &ledger, buffer) :
                                             "Не вдалося підготувати розархіватор";
     }
+    if (!error && assets.count)
+        error = write_port_journal(&assets, &ledger, job->port_owner, staging, false, &journal_written);
     for (size_t i = 0; !error && i < count; ++i) {
         ExtractedFile *output = &outputs[i];
         if (!unused_path(output->destination)) {
@@ -728,7 +826,9 @@ const char *unpack_archive(FichierJob *job, const char *path, const char *direct
         if (error) entry_detail(job, "SWITCH", output->destination);
     }
     if (atomic_load(&job->cancelled)) error = "Розпакування скасовано";
-    if (!error && assets.count) kept = record_port_assets(&assets, &ledger);
+    if (!error && journal_written)
+        error = write_port_journal(&assets, &ledger, job->port_owner, staging, true, &journal_written);
+    if (!error && assets.count) kept = record_port_assets(&assets, &ledger, job->port_owner, &ledger_saved);
 
 done:
     if (reader) {
@@ -745,8 +845,17 @@ done:
         for (size_t i = 0; i < count; ++i)
             strcpy(packages->paths[i], outputs[i].destination);
     }
-    clean_outputs(assets.files, assets.count, &error, job);
+    bool settled = clean_outputs(assets.files, assets.count, &error, job);
     clean_outputs(outputs, count, &error, job);
+    // The journal goes once every file is back (error) or every record and
+    // backup is settled (success); otherwise recovery finishes it later.
+    if (journal_written) {
+        if (settled && (error || ledger_saved)) {
+            if (!port_journal_remove()) log_error("port journal not removed: %s", PORT_JOURNAL_PATH);
+        } else {
+            log_error("port journal kept: %s", PORT_JOURNAL_PATH);
+        }
+    }
     if (staged) rmdir(staging);
     port_ledger_free(&ledger);
     atomic_store(&job->copying_port_files, false);

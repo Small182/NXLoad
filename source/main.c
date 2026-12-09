@@ -28,6 +28,7 @@
 #include "platform/thread.h"
 #include "platform/log.h"
 #include "platform/safe_file.h"
+#include "port_journal.h"
 #include "language.h"
 #include "unpack.h"
 #include "updater.h"
@@ -213,6 +214,7 @@ static bool start(int argc, char **argv, Session *s) {
     else if (self_len < sizeof(app.update_target) - 5 && self_len >= 5 && self[0] == '/' &&
              !strchr(self, '"') && !strstr(self, "/../") && !strcasecmp(self + self_len - 4, ".nro"))
         snprintf(app.update_target, sizeof(app.update_target), "sdmc:%s", self);
+    unpack_set_running_nro(app.update_target);
     log_open();
     log_start();
     if (!full_memory_mode()) {
@@ -294,9 +296,15 @@ static void run(Session *s) {
         SortMode initial_sort = app.settings.default_sort_newest ? SORT_ADDED : SORT_RATING;
         for (size_t i = 0; i < GENRE_COUNT; ++i) app.genre_sort[i] = initial_sort;
         app.sort = initial_sort;
+        // A port install a crash or power loss stopped is undone or finished
+        // before the download worker can take a job (DEF-1b).
+        char journal_folder[PORT_JOURNAL_PATH_SIZE];
+        bool journal_settled = port_journal_recover(journal_folder);
         load_download_queue();
         apply_theme();
         set_english(app.settings.english);
+        if (!journal_settled)
+            snprintf(app.notice, sizeof(app.notice), tr("Встановлення порту перервано · копії: %s"), journal_folder);
         load_favorites();
         load_catalog_metadata();
         open_catalogs();

@@ -7,6 +7,7 @@
 #include <unistd.h>
 
 #include "fichier.h"
+#include "port_ledger.h"
 #include "language.h"
 #include "app/queue.h"
 #include "app/queue_file.h"
@@ -485,6 +486,7 @@ void delete_dialog_confirm(void) {
             ++failed;
             continue;
         }
+        port_owner_remove_sidecar(path); /* DEF-1b: the owner sidecar goes with its archive */
         ++deleted;
         for (size_t i = app.queue_count; i > 0; --i)
             if ((app.queue[i - 1].unpack || app.queue[i - 1].install_local) &&

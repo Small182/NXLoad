@@ -55,6 +55,7 @@ void start_active_transfer(void) {
     job->local_install = request->install_local;
     job->install_after_download = request->install_after_download;
     job->homebrew_port = request->homebrew_port;
+    job->port_owner = request->port_owner;
     job->app_update = request->app_update;
     job->delete_rar = app.settings.delete_rar;
     job->delete_nsp = app.settings.delete_nsp;

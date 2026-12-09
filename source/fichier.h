@@ -47,6 +47,7 @@ typedef struct {
     bool delete_rar, delete_nsp;
     const char *dlarchive_id;
     const char *romshq_id;
+    const char *port_owner; // the request's owner id of a homebrew port, "" for none
 } FichierJob;
 
 void fichier_download(FichierJob *job);

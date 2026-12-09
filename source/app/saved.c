@@ -58,6 +58,7 @@ void start_saved(const char *file, bool unpack) {
     DownloadRequest request = {.unpack = unpack, .install_local = !unpack};
     snprintf(request.name, sizeof(request.name), "%.191s", file);
     snprintf(request.url, sizeof(request.url), NXLOAD_DOWNLOAD_DIR "/%s", file);
+    if (unpack) port_owner_read_sidecar(request.url, request.port_owner);
     if (unpack) choose_transfer(&request);
     else strcpy(app.notice, enqueue_transfer(&request));
 }

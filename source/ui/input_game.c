@@ -20,6 +20,7 @@ static void select_file_action(const GameFile *file) {
     snprintf(request.name, sizeof(request.name), "%.120s · %.64s", title, tr(file->title));
     strcpy(request.id, file->id);
     strcpy(request.url, file->source == FILE_ROMSHQ_SIGNED ? app.game_sources[CATALOG_ROMSHQ].page : file->url);
+    if (request.homebrew_port) port_owner_from_page(app.game_sources[CATALOG_ROMSNS].page, request.port_owner);
     choose_transfer(&request);
 }
 

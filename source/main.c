@@ -213,6 +213,7 @@ static bool start(int argc, char **argv, Session *s) {
     else if (self_len < sizeof(app.update_target) - 5 && self_len >= 5 && self[0] == '/' &&
              !strchr(self, '"') && !strstr(self, "/../") && !strcasecmp(self + self_len - 4, ".nro"))
         snprintf(app.update_target, sizeof(app.update_target), "sdmc:%s", self);
+    unpack_set_running_nro(app.update_target);
     log_open();
     log_start();
     if (!full_memory_mode()) {

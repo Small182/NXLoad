@@ -293,6 +293,23 @@ static bool forbidden_port_path(const char *relative) {
            !strcasecmp(relative, "NXLoad.nro.bak");
 }
 
+static char running_nro[PORT_LEDGER_KEY]; // key of the running NRO, or ""
+
+void unpack_set_running_nro(const char *path) {
+    const char *prefix = NXLOAD_SWITCH_DIR "/";
+    size_t length = strlen(prefix);
+    running_nro[0] = 0;
+    if (path && !strncasecmp(path, prefix, length) && !port_ledger_key(path + length, running_nro))
+        running_nro[0] = 0;
+}
+
+// The running NRO or one of the files the app update writes next to it.
+static bool running_nro_path(const char *key) {
+    size_t length = strlen(running_nro);
+    return length && !strncmp(key, running_nro, length) &&
+           (!key[length] || !strcmp(key + length, ".new") || !strcmp(key + length, ".bak"));
+}
+
 // 1: a folder on the way to the destination is a file or a link; -1: lstat failed.
 static int port_parent_blocked(const char *destination) {
     char path[OUTPUT_PATH];
@@ -331,7 +348,7 @@ static const char *check_port_assets(FichierJob *job, PortAssets *assets, const 
         ExtractedFile *output = &assets->files[i];
         if (!port_ledger_key(output->destination + sizeof(NXLOAD_SWITCH_DIR), output->key))
             return "Неприпустимий шлях файлу порту";
-        if (forbidden_port_path(output->key))
+        if (forbidden_port_path(output->key) || running_nro_path(output->key))
             return refuse_port(job, "Порт не встановлено: архів пише в заборонене місце. Нічого не змінено.",
                                output);
     }

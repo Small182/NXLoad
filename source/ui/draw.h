@@ -14,8 +14,6 @@ extern SDL_Color blue;
 
 void apply_theme(void);
 void rect(int x, int y, int w, int h, SDL_Color color);
-void aligned_text(TTF_Font *font, const char *str, int x, int y, int width,
-                  SDL_Color color, int alignment);
 void text(TTF_Font *font, const char *str, int x, int y, int width, SDL_Color color);
 void centered_text(TTF_Font *font, const char *label, int x, int y, int width, SDL_Color color);
 void right_text(TTF_Font *font, const char *label, int x, int y, int width, SDL_Color color);

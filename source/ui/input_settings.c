@@ -60,7 +60,7 @@ static void apply_setting(size_t row) {
     }
 }
 
-void change_setting(size_t row, bool activate) {
+static void change_setting(size_t row, bool activate) {
     if (row == SETTINGS_REFRESH_CATALOG) {
         if (activate) {
             refresh_catalogs();

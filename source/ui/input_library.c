@@ -13,14 +13,14 @@
 #include "ui/screen_library.h"
 #include "ui/input_settings.h"
 
-void select_genre(size_t genre) {
+static void select_genre(size_t genre) {
     app.favorites_open = genre == FAVORITES_TAB;
     app.genre = app.favorites_open ? 0 : genre;
     app.sort = app.genre_sort[app.genre];
     rebuild_view(NULL);
 }
 
-void next_genre_tab(bool right) {
+static void next_genre_tab(bool right) {
     size_t current = current_genre_tab();
     size_t next = current == TAB_COUNT ? 0 : (current + (right ? 1 : TAB_COUNT - 1)) % TAB_COUNT;
     select_genre(genre_tabs[next]);

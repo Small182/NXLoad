@@ -11,7 +11,7 @@
 #include "app/game_page.h"
 #include "app/queue.h"
 
-void select_file_action(const GameFile *file) {
+static void select_file_action(const GameFile *file) {
     DownloadRequest request = {
         .source = file->source,
         .homebrew_port = romsns_is_homebrew_port(&app.game_sources[CATALOG_ROMSNS])
@@ -23,7 +23,7 @@ void select_file_action(const GameFile *file) {
     choose_transfer(&request);
 }
 
-void enter_game_files(void) {
+static void enter_game_files(void) {
     app.game_tab = GAME_FILES;
 }
 
@@ -55,19 +55,19 @@ static void move_file_selection(u64 buttons) {
         select_file_action(rows[index].file);
 }
 
-bool scroll_description(int delta) {
+static bool scroll_description(int delta) {
     int height = 0, previous = app.description_scroll;
     if (app.description) SDL_QueryTexture(app.description, NULL, NULL, NULL, &height);
     app.description_scroll = SDL_clamp(previous + delta, 0, SDL_max(0, height - 244));
     return app.description_scroll != previous;
 }
 
-void step_screenshot(bool next) {
+static void step_screenshot(bool next) {
     if (next && app.screenshot_index + 1 < app.gallery.count) ++app.screenshot_index;
     if (!next && app.screenshot_index) --app.screenshot_index;
 }
 
-void open_trailer(size_t index) {
+static void open_trailer(size_t index) {
     if (index >= app.trailers.count) return;
     app.trailer_index = index;
     app.trailer_open = true;
@@ -76,19 +76,19 @@ void open_trailer(size_t index) {
         TRAILER_LOADING : TRAILER_ERROR;
 }
 
-void close_trailer(void) {
+static void close_trailer(void) {
     trailer_stop();
     app.trailer_open = false;
 }
 
-void step_trailer(bool next) {
+static void step_trailer(bool next) {
     if (next && app.trailer_index + 1 < app.trailers.count)
         open_trailer(app.trailer_index + 1);
     else if (!next && app.trailer_index)
         open_trailer(app.trailer_index - 1);
 }
 
-void toggle_trailer(void) {
+static void toggle_trailer(void) {
     if (app.trailer_state == TRAILER_ENDED || app.trailer_state == TRAILER_ERROR)
         open_trailer(app.trailer_index);
     else trailer_pause();

@@ -11,6 +11,6 @@ void restore_update_parked_download(void);
 void finish_update_check(void);
 void start_update_check(bool manual);
 void respond_to_update(bool install);
-void open_downloads(void); /* defined in main.c (screen navigation); moves in phase C */
+void open_downloads(void); /* defined in ui/navigation.c */
 
 #endif

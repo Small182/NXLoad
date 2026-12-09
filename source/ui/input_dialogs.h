@@ -8,7 +8,5 @@ void input_confirm_exit(u64 buttons);
 void input_dimmed(u64 buttons);
 void input_confirm_install(u64 buttons);
 void input_update_dialog(u64 buttons);
-void open_update_details(void);
-bool scroll_update_details(int lines);
 
 #endif

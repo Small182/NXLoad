@@ -94,7 +94,7 @@ static CachedCover *lookup_cover(const char *url, bool displayed) {
     return NULL;
 }
 
-CachedCover *find_cover(const char *url) {
+static CachedCover *find_cover(const char *url) {
     return lookup_cover(url, true);
 }
 
@@ -144,7 +144,7 @@ SDL_Texture *cover_peek(const Game *game, const CatalogMetadata *metadata) {
     return NULL;
 }
 
-SDL_Texture *cover_texture(const Game *game, const CatalogMetadata *metadata) {
+static SDL_Texture *cover_texture(const Game *game, const CatalogMetadata *metadata) {
     const char *urls[3];
     cover_urls(game, metadata, urls);
     for (size_t i = 0; i < 3; ++i) {

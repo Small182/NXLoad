@@ -8,7 +8,7 @@
 #include "app/power.h"
 #include "app/update_flow.h"
 
-void open_update_details(void) {
+static void open_update_details(void) {
     const char *notes = app.update_check.details;
     app.update_details_open = true;
     app.update_details_scroll = app.update_line_count = 0;
@@ -45,7 +45,7 @@ void open_update_details(void) {
     }
 }
 
-bool scroll_update_details(int lines) {
+static bool scroll_update_details(int lines) {
     int previous = app.update_details_scroll;
     int maximum = SDL_max(0, app.update_line_count - UPDATE_NOTES_ROWS);
     app.update_details_scroll = SDL_clamp(previous + lines, 0, maximum);

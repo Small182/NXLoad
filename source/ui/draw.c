@@ -39,7 +39,7 @@ void rect(int x, int y, int w, int h, SDL_Color color) {
     SDL_RenderFillRect(app.renderer, &box);
 }
 
-void aligned_text(TTF_Font *font, const char *str, int x, int y, int width,
+static void aligned_text(TTF_Font *font, const char *str, int x, int y, int width,
                          SDL_Color color, int alignment) {
     str = tr(str);
     if (!str || !*str || width <= 0) return;

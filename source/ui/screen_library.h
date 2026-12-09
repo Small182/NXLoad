@@ -7,9 +7,9 @@
  * and the sort and genre filter panel. */
 void draw_library(void);
 void draw_filters(void);
-/* defined in main.c; moves later in phase C */
+/* defined in ui/navigation.c */
 size_t current_genre_tab(void);
-/* defined in main.c; moves later in phase C */
+/* defined in ui/navigation.c */
 int tab_left(size_t tab);
 
 #endif

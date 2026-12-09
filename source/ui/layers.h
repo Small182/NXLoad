@@ -5,7 +5,7 @@
 #include <stddef.h>
 
 /* Which modal layer is on top. Each layer has one predicate, layer_open();
- * each place in main.c that decides who gets a frame or a button
+ * each place in ui/frame.c that decides who gets a frame or a button
  * has its own order of layers below, and top_layer() picks the first open
  * one. The orders differ from site to site today (see layers.c); they are
  * kept as they were, side by side. */

@@ -1,6 +1,7 @@
 #include "port_ledger.h"
 #include "platform/safe_file.h"
 
+#include <errno.h>
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -94,10 +95,10 @@ bool port_owner_write_sidecar(const char *archive, const char *owner) {
     if (!port_owner_valid(owner) || !sidecar_path(path, sizeof(path), archive, "") ||
         !sidecar_path(temp, sizeof(temp), archive, ".tmp") ||
         !sidecar_path(backup, sizeof(backup), archive, ".bak")) return false;
-    static const SafeFilePolicy policy = {
+    static const SafeFilePolicy sidecar_policy = {
         .probe = SAFE_PROBE_STAT, .require_backup_unlink = true, .unlink_temp_if_open_fails = true,
     };
-    return safe_file_replace(path, temp, backup, &policy, write_sidecar, owner);
+    return safe_file_replace(path, temp, backup, &sidecar_policy, write_sidecar, owner);
 }
 
 void port_owner_remove_sidecar(const char *archive) {
@@ -180,10 +181,14 @@ static bool parse_line(const char *line, size_t length, bool with_owner, PortLed
 
 bool port_ledger_load(PortLedger *ledger) {
     *ledger = (PortLedger){0};
+    // A save stopped between its two renames leaves only the backup: it is
+    // the ledger then (the port journal recovers on top of it, DEF-1b).
+    const char *path = PORT_LEDGER_PATH;
     struct stat info;
-    if (stat(PORT_LEDGER_PATH, &info) || !S_ISREG(info.st_mode) || info.st_size <= 0 ||
+    if (stat(path, &info) && errno == ENOENT) path = LEDGER_BACKUP;
+    if (stat(path, &info) || !S_ISREG(info.st_mode) || info.st_size <= 0 ||
         info.st_size > PORT_LEDGER_MAX_BYTES) return true;
-    FILE *file = fopen(PORT_LEDGER_PATH, "rb");
+    FILE *file = fopen(path, "rb");
     if (!file) return true;
     char *data = malloc((size_t)info.st_size + 1);
     if (!data) {

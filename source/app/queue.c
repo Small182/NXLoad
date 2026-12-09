@@ -75,6 +75,8 @@ void start_active_transfer(void) {
 }
 
 static void launch_next_transfer(void) {
+    /* Focus follows the item: the focused row that starts takes it to «Зараз». */
+    if (app.queue_focus && !app.queue_index) set_now_focus(true);
     app.active_transfer = app.queue[0];
     remove_queued(0);
     start_active_transfer();

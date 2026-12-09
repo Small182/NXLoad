@@ -47,7 +47,7 @@ void draw_library(void) {
     SDL_RenderSetClipRect(app.renderer, &viewport);
     for (size_t i = grid_first(), end = grid_end(); i < end; ++i) {
         const CatalogEntry *entry = &app.entries[app.rows[i]];
-        bool active = i == app.game_index && !app.genre_focus && !app.top_focus;
+        bool active = i == app.game_index && !app.genre_focus;
         int size = active ? GRID_WIDTH : GRID_THUMB_SIZE;
         int inset = (GRID_WIDTH - size) / 2;
         int x = GRID_X + (int)(i % GRID_COLUMNS) * GRID_STEP_X + inset;

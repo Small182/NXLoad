@@ -33,6 +33,20 @@ enum item {
 
 static bool open;
 static size_t focus;
+/* The focused item itself: the list is rebuilt every frame (the undo item
+ * goes when its toast ends, the Downloads side can switch), so focus
+ * follows the item, not the row number. */
+static enum item focused;
+
+static void refocus(const enum item *list, size_t count) {
+    for (size_t i = 0; i < count; ++i)
+        if (list[i] == focused) {
+            focus = i;
+            return;
+        }
+    if (focus >= count) focus = count - 1;
+    focused = list[focus];
+}
 
 static bool queue_side(void) {
     return app.queue_focus || !app.saved_count;
@@ -47,10 +61,14 @@ static size_t items(enum item *list, size_t *nxload) {
         list[n++] = ITEM_FILTERS;
         list[n++] = ITEM_SEARCH;
     } else if (app.screen == DOWNLOADS && queue_side()) {
-        list[n++] = ITEM_QUEUE_Y;
+        /* Nothing waiting and nothing now: only the undo, if any. */
+        bool rows = app.queue_count || now_present();
+        if (rows) list[n++] = ITEM_QUEUE_Y;
         if (undo_count()) list[n++] = ITEM_UNDO;
-        list[n++] = ITEM_MARK_ALL;
-        list[n++] = ITEM_INVERT;
+        if (app.queue_count) {
+            list[n++] = ITEM_MARK_ALL;
+            list[n++] = ITEM_INVERT;
+        }
     } else if (app.screen == DOWNLOADS) {
         list[n++] = ITEM_SAVED_A;
         list[n++] = ITEM_SAVED_Y;
@@ -106,6 +124,7 @@ void panel_show(void) {
     if (toast_visible())
         for (size_t i = 0; i < count; ++i)
             if (list[i] == ITEM_UNDO) focus = i;
+    focused = list[focus];
 }
 
 void panel_close(void) {
@@ -132,19 +151,20 @@ static void act(enum item item) {
 void input_panel(u64 buttons) {
     enum item list[ITEMS];
     size_t nxload, count = items(list, &nxload);
-    if (focus >= count) focus = count - 1;
+    refocus(list, count);
     if (buttons & (HidNpadButton_B | HidNpadButton_Plus)) {
         open = false;
         return;
     }
     focus = move(focus, count, buttons);
-    if (buttons & HidNpadButton_A) act(list[focus]);
+    focused = list[focus];
+    if (buttons & HidNpadButton_A) act(focused);
 }
 
 void draw_panel(void) {
     enum item list[ITEMS];
     size_t nxload, count = items(list, &nxload);
-    if (focus >= count) focus = count - 1;
+    refocus(list, count);
     SDL_BlendMode mode;
     SDL_GetRenderDrawBlendMode(app.renderer, &mode);
     SDL_SetRenderDrawBlendMode(app.renderer, SDL_BLENDMODE_BLEND);

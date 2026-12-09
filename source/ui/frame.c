@@ -97,7 +97,12 @@ static void track_zr(enum layer top, u64 held) {
     zr_was_down = down;
 }
 
+/* The press that woke the screen stays swallowed until every button is up,
+ * so a held direction's autorepeat does not move the screen below. */
+static bool woke_held;
+
 void track_dialog(u64 held) {
+    if (!held) woke_held = false;
     if (selection_tick(held)) toast_clear();
     enum layer top = top_layer(input_layers, LAYERS_OF(input_layers));
     track_zr(top, held);
@@ -111,9 +116,13 @@ void input(u64 buttons) {
     if (top == LAYER_UPDATING) return;
     /* The dark screen: any button wakes it, and that press goes nowhere. */
     if (top == LAYER_DIMMED) {
-        if (buttons) input_dimmed(buttons);
+        if (buttons) {
+            input_dimmed(buttons);
+            woke_held = true;
+        }
         return;
     }
+    if (woke_held) return;
     /* «−» turns the screen off everywhere: screens, the panel, dialogs.
      * A playing trailer stops, as leaving the page does; waking shows the page. */
     if (buttons & HidNpadButton_Minus) {

@@ -114,7 +114,6 @@ void input_fullscreen_shot(u64 buttons) {
 
 void input_game(u64 buttons) {
     if (buttons & HidNpadButton_B) {
-        app.top_focus = TOP_NONE;
         if (app.game_tab == GAME_FILES) {
             app.game_tab = GAME_OVERVIEW;
             return;

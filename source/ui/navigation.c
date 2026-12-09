@@ -91,7 +91,6 @@ void open_downloads(void) {
     if (!app.download_busy) refresh_saved();
     app.notice[0] = 0;
     app.deleted_until = 0;
-    app.top_focus = TOP_NONE;
     app.previous = app.screen;
     app.screen = DOWNLOADS;
 }

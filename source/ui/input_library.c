@@ -118,7 +118,7 @@ void input_library(u64 buttons) {
         app.genre_focus = false;
         return;
     }
-    if ((buttons & HidNpadButton_Y) && app.game_count && !app.top_focus && !app.genre_focus) {
+    if ((buttons & HidNpadButton_Y) && app.game_count && !app.genre_focus) {
         const CatalogEntry *entry = &app.entries[app.rows[app.game_index]];
         char keep[CATALOG_URL];
         strcpy(keep, entry_game(entry)->page);

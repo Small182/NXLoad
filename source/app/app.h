@@ -54,7 +54,6 @@
 typedef enum { LIBRARY, GAME, DOWNLOADS } Screen;
 typedef enum { BACKLIGHT_UNCHANGED, BACKLIGHT_APPLET, BACKLIGHT_LBL } BacklightControl;
 typedef enum { SLEEP_UNCHANGED, SLEEP_APPLET, SLEEP_MEDIA } SleepControl;
-typedef enum { TOP_NONE, TOP_SEARCH, TOP_DOWNLOADS, TOP_SETTINGS } TopFocus;
 typedef enum {
     SETTINGS_DEFAULT, SETTINGS_RAR, SETTINGS_NSP, SETTINGS_AUTO_CATALOG, SETTINGS_INITIAL_SORT,
     SETTINGS_NSROMS, SETTINGS_ROMSHQ, SETTINGS_ROMSNS, SETTINGS_THEME, SETTINGS_LANGUAGE,
@@ -156,7 +155,6 @@ typedef struct {
     bool filter_sort_changed;
     size_t genre, draft_genre, filter_row;
     bool filters_open, genre_focus, settings_open;
-    TopFocus top_focus;
     size_t settings_row;
     Settings settings;
     uint64_t background_check_at;

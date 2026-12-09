@@ -152,13 +152,13 @@ static void draw_game_files(void) {
             const char *label = file_display_label(rows[i].label, translated, sizeof(translated));
             const char *size = rows[i].file->size[0] ? rows[i].file->size : "—";
             if (!strstr(label, size)) {
-                if (i == app.file_index && !app.top_focus) {
+                if (i == app.file_index) {
                     rect(429, y, 782, 42, selected);
                     rect(429, y, 3, 42, blue);
                 }
                 text(app.normal, label, 440, y + 8, 602, white);
                 right_text(app.small, size, 1048, y + 11, 152, gray);
-            } else row(i, app.top_focus ? SIZE_MAX : app.file_index, 429, y, 782, label);
+            } else row(i, app.file_index, 429, y, 782, label);
         } else if (rows[i].heading) {
             rect(429, y, 782, 42, background);
             text(app.normal, rows[i].label, 440, y + 8, 758, blue);

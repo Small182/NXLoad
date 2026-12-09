@@ -30,17 +30,9 @@ void update_header_status(uint64_t now, bool battery_service) {
 }
 
 void draw_header(void) {
-    const bool focused = !app.settings_open;
     const bool downloads = app.screen == DOWNLOADS;
     const bool library = app.screen == LIBRARY;
-    if (focused && app.top_focus == TOP_SEARCH) {
-        const int x = downloads ? COMPACT_BACK_X : HEADER_ACTION_X;
-        const int width = downloads ? COMPACT_BACK_WIDTH : HEADER_ACTION_WIDTH;
-        rect(x, TOP_Y, width, TOP_HEIGHT, selected);
-    }
-    if (focused && app.top_focus == TOP_DOWNLOADS)
-        rect(DOWNLOADS_X, TOP_Y, 57, TOP_HEIGHT, selected);
-    if ((focused && app.top_focus == TOP_SETTINGS) || app.settings_open)
+    if (app.settings_open)
         rect(SETTINGS_X, TOP_Y, SETTINGS_END - SETTINGS_X, TOP_HEIGHT, selected);
 
     if (library && !app.settings_open) {

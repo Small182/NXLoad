@@ -1166,7 +1166,10 @@ static void input(u64 buttons) {
  * whose drawing used to make it; the draw code in ui/ only reads state. */
 static void prepare_frame(void) {
     if (update_in_progress()) return;
-    if (app.trailer_open) return;
+    if (app.trailer_open) {
+        app.trailer_state = trailer_update(app.renderer);
+        return;
+    }
     if (app.dimmed) return;
     if (app.fullscreen_shot) return;
     if (app.settings_open) return;

@@ -204,7 +204,7 @@ void draw_game(void) {
 void draw_trailer(void) {
     const SDL_Color black = {0, 0, 0, 255}, light = {245, 245, 245, 255};
     rect(0, 0, 1280, 720, black);
-    app.trailer_state = trailer_draw(app.renderer);
+    trailer_draw(app.renderer);
     const char *status = app.trailer_state == TRAILER_LOADING ? "Завантаження трейлера…" :
                          app.trailer_state == TRAILER_ERROR ? "Трейлер недоступний" :
                          app.trailer_state == TRAILER_ENDED ? "Трейлер завершено" : NULL;

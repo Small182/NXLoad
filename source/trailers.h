@@ -33,7 +33,8 @@ bool trailer_play(SDL_Renderer *renderer, const char *url);
 void trailer_stop(void);
 void trailer_pause(void);
 void trailer_seek(bool forward);
-TrailerState trailer_draw(SDL_Renderer *renderer);
+TrailerState trailer_update(SDL_Renderer *renderer);
+void trailer_draw(SDL_Renderer *renderer);
 void trailer_shutdown(void);
 
 #endif

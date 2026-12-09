@@ -313,7 +313,10 @@ void trailer_seek(bool forward) {
     mpv_command_async(player, 0, args);
 }
 
-TrailerState trailer_draw(SDL_Renderer *renderer) {
+/* Called once per frame before drawing: reads mpv's events and uploads a new
+ * frame into the texture. Returns the playback state for the overlay. */
+TrailerState trailer_update(SDL_Renderer *renderer) {
+    (void)renderer;
     if (!player) return TRAILER_ERROR;
     for (mpv_event *event; (event = mpv_wait_event(player, 0))->event_id != MPV_EVENT_NONE;) {
         if (event->event_id == MPV_EVENT_START_FILE) {
@@ -350,9 +353,14 @@ TrailerState trailer_draw(SDL_Renderer *renderer) {
             trailer_stop();
         }
     }
+    return state;
+}
+
+/* Draws the last frame trailer_update uploaded; changes no state. */
+void trailer_draw(SDL_Renderer *renderer) {
+    if (!player) return;
     if (frame_ready) {
         SDL_Rect dst = {0, 0, 1280, 720};
         SDL_RenderCopy(renderer, texture, NULL, &dst);
     }
-    return state;
 }

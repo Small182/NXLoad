@@ -74,6 +74,9 @@ bool port_may_replace(const PortLedgerEntry *record, const char *owner);
 bool port_ledger_key(const char *relative, char key[PORT_LEDGER_KEY]);
 // Reads the ledger; any problem leaves it empty. False only when out of memory.
 bool port_ledger_load(PortLedger *ledger);
+// As port_ledger_load, but false (and empty) also when a ledger file is there
+// and cannot be read as one: no ledger at all is an empty ledger.
+bool port_ledger_load_whole(PortLedger *ledger);
 // The usable record for `key`, or NULL (none, or conflicting duplicates).
 const PortLedgerEntry *port_ledger_find(const PortLedger *ledger, const char *key);
 bool port_ledger_set(PortLedger *ledger, const char *key, uint64_t size,

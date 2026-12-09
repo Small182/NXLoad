@@ -41,7 +41,9 @@ static bool write_journal(FILE *file, const void *context) {
         fprintf(file, "\t%s\t%s\t%s\n", line->destination, line->temporary,
                 line->replace && line->backup ? line->backup : "-");
     }
-    return fprintf(file, "end %zu\n", journal->count) > 0 && !ferror(file);
+    // Over the size recovery reads: refused here, before anything is published.
+    return fprintf(file, "end %zu\n", journal->count) > 0 && !ferror(file) && ftell(file) > 0 &&
+           ftell(file) <= JOURNAL_MAX_BYTES;
 }
 
 bool port_journal_write(const PortJournal *journal, bool committed) {
@@ -57,10 +59,12 @@ static bool remove_file(const char *path) {
     return !unlink(path) || errno == ENOENT;
 }
 
+// The journal goes last: a .bak left beside it (an older state of the same
+// install) must never outlive it and be read as the journal.
 bool port_journal_remove(void) {
-    bool ok = remove_file(PORT_JOURNAL_PATH);
+    bool ok = remove_file(JOURNAL_TEMP);
     ok = remove_file(JOURNAL_BACKUP) && ok;
-    return remove_file(JOURNAL_TEMP) && ok;
+    return ok && remove_file(PORT_JOURNAL_PATH);
 }
 
 /* --- reading ------------------------------------------------------------ */
@@ -302,7 +306,7 @@ static bool settle_publishing(const Line *line, unsigned char *buffer) {
 static size_t settle_committed(const Journal *journal, unsigned char *buffer) {
     PortLedger ledger = {0};
     size_t unsettled = 0;
-    bool ok = port_ledger_load(&ledger);
+    bool ok = port_ledger_load_whole(&ledger);
     bool *holds_new = calloc(journal->count ? journal->count : 1, sizeof(*holds_new));
     ok = ok && holds_new;
     for (size_t i = 0; ok && i < journal->count; ++i) {

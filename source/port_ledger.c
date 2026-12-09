@@ -179,13 +179,20 @@ static bool parse_line(const char *line, size_t length, bool with_owner, PortLed
     return true;
 }
 
-bool port_ledger_load(PortLedger *ledger) {
+// `*whole`: false when a ledger file is there but could not be read as one
+// (port journal recovery must not save over it).
+static bool load_ledger(PortLedger *ledger, bool *whole) {
     *ledger = (PortLedger){0};
+    *whole = false;
     // A save stopped between its two renames leaves only the backup: it is
     // the ledger then (the port journal recovers on top of it, DEF-1b).
     const char *path = PORT_LEDGER_PATH;
     struct stat info;
     if (stat(path, &info) && errno == ENOENT) path = LEDGER_BACKUP;
+    if (stat(path, &info) && errno == ENOENT) {
+        *whole = true;
+        return true;
+    }
     if (stat(path, &info) || !S_ISREG(info.st_mode) || info.st_size <= 0 ||
         info.st_size > PORT_LEDGER_MAX_BYTES) return true;
     FILE *file = fopen(path, "rb");
@@ -235,7 +242,20 @@ bool port_ledger_load(PortLedger *ledger) {
     }
     free(data);
     if (!ok) port_ledger_free(ledger);
+    *whole = ok;
     return ok;
+}
+
+bool port_ledger_load(PortLedger *ledger) {
+    bool whole;
+    return load_ledger(ledger, &whole);
+}
+
+bool port_ledger_load_whole(PortLedger *ledger) {
+    bool whole;
+    bool ok = load_ledger(ledger, &whole);
+    if (ok && !whole) port_ledger_free(ledger);
+    return ok && whole;
 }
 
 const PortLedgerEntry *port_ledger_find(const PortLedger *ledger, const char *key) {

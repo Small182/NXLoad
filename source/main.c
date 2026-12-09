@@ -57,6 +57,7 @@
 #include "ui/input.h"
 #include "ui/input_dialogs.h"
 #include "ui/input_game.h"
+#include "ui/input_downloads.h"
 
 
 size_t move(size_t current, size_t count, u64 buttons) {
@@ -705,19 +706,6 @@ static bool poll_touch(bool controller_input) {
     return false;
 }
 
-static void input_download_choice(u64 buttons) {
-    app.download_choice = move(app.download_choice, 2, buttons);
-    if (buttons & HidNpadButton_B) app.choose_download = false;
-    else if (buttons & HidNpadButton_A) {
-        app.choose_download = false;
-        app.draft_transfer.install_after_download = app.download_choice == 1;
-        strcpy(app.notice, enqueue_transfer(&app.draft_transfer));
-    }
-}
-static void input_delete_file(u64 buttons) {
-    if (buttons & HidNpadButton_A) delete_saved_file();
-    if (buttons & HidNpadButton_B) app.delete_file[0] = 0;
-}
 static void input_settings(u64 buttons) {
     if (buttons & (HidNpadButton_B | HidNpadButton_Minus)) toggle_settings();
     else {
@@ -750,70 +738,6 @@ static void input_filters(u64 buttons) {
         app.filters_open = false;
     } else if (buttons & (HidNpadButton_B | HidNpadButton_ZL)) {
         app.filters_open = false;
-    }
-}
-static void input_downloads(u64 buttons) {
-    if (buttons & HidNpadButton_B) {
-        app.top_focus = TOP_NONE;
-        app.screen = app.previous;
-        return;
-    }
-    if ((buttons & HidNpadButton_A) && (app.queue_focus || !app.saved_count)) {
-        if (app.download_paused) {
-            start_active_transfer();
-            return;
-        }
-        if (network_download_active() && !app.active_transfer.app_update) {
-            atomic_store(&app.download.pause_requested, true);
-            atomic_store(&app.download.cancelled, true);
-            app.notice[0] = 0;
-            return;
-        }
-    }
-    if ((buttons & HidNpadButton_Y) && app.download_paused) {
-        fichier_discard_partial(app.active_transfer.url, app.active_transfer.id[0] ?
-                                app.active_transfer.id : NULL);
-        app.download_paused = false;
-        app.download_finished = true;
-        app.download.result = "Download cancelled";
-        app.speed = 0;
-        save_download_queue();
-        return;
-    }
-    if ((buttons & HidNpadButton_Y) && app.download_busy) {
-        atomic_store(&app.download.pause_requested, false);
-        atomic_store(&app.download.cancelled, true);
-        return;
-    }
-    if (navigate_header(buttons)) return;
-    if (buttons & (left_buttons | HidNpadButton_L)) app.queue_focus = false;
-    if (buttons & (right_buttons | HidNpadButton_R)) app.queue_focus = true;
-    if ((buttons & up_buttons) && !(app.queue_focus ? app.queue_index : app.saved_index)) {
-        app.top_focus = app.queue_focus ? TOP_SETTINGS : TOP_SEARCH;
-        return;
-    }
-    if (app.queue_focus) app.queue_index = move(app.queue_index, app.queue_count, buttons);
-    else app.saved_index = move(app.saved_index, app.saved_count, buttons);
-    if ((buttons & HidNpadButton_ZL) && !app.queue_focus && app.saved_count &&
-        !app.download_busy && !app.queue_count) {
-        offer_installer(app.saved[app.saved_index].file, NULL);
-        return;
-    }
-    if (buttons & HidNpadButton_X) {
-        if (app.queue_focus && app.queue_count) {
-            remove_queued(app.queue_index);
-            save_download_queue();
-        }
-        else if (!app.queue_focus && app.saved_count)
-            strcpy(app.delete_file, app.saved[app.saved_index].file);
-        return;
-    }
-    if ((buttons & HidNpadButton_A) && !app.queue_focus && app.saved_count) {
-        const char *selected_file = app.saved[app.saved_index].file;
-        if (saved_archive(selected_file)) start_saved(selected_file, true);
-        else if (saved_installable(selected_file)) start_saved(selected_file, false);
-        else if (!app.download_busy && !app.queue_count) offer_installer(selected_file, NULL);
-        else strcpy(app.notice, "DBI можна відкрити після завершення черги");
     }
 }
 static void input_library(u64 buttons) {

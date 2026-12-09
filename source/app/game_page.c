@@ -10,6 +10,7 @@
 #include "trailers.h"
 #include "app/transfer_state.h"
 #include "app/view.h"
+#include "ui/draw.h"
 #include "platform/thread.h"
 
 static void catalog_worker(void *arg) { catalog_request(arg); }
@@ -256,4 +257,20 @@ size_t file_rows(FileRow rows[CATALOG_SOURCE_COUNT * (CATALOG_FILE_COUNT + 2)]) 
         }
     }
     return count;
+}
+
+void update_description(void) {
+    SDL_DestroyTexture(app.description);
+    app.description = NULL;
+    app.description_scroll = 0;
+    const char *summary = app.show_original ? app.metadata.original : app.metadata.description;
+    if (app.port_description[0] &&
+        (use_romsns_page_media() ||
+         (app.romshq_catalog_match && !*summary)))
+        summary = app.port_description;
+    if (!*summary) return;
+    SDL_Surface *paragraph = TTF_RenderUTF8_Blended_Wrapped(app.normal, summary, gray, 750);
+    if (!paragraph) return;
+    app.description = SDL_CreateTextureFromSurface(app.renderer, paragraph);
+    SDL_FreeSurface(paragraph);
 }

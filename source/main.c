@@ -50,6 +50,7 @@
 #include "app/queue.h"
 #include "app/saved.h"
 #include "app/update_flow.h"
+#include "app/jobs.h"
 #include "ui/screen_library.h"
 #include "ui/screen_settings.h"
 #include "ui/screen_game.h"
@@ -69,9 +70,6 @@ size_t move(size_t current, size_t count, u64 buttons) {
     return current;
 }
 
-static void index_worker(void *arg) { catalog_build_index(arg); }
-
-
 /* Only interactive + can request confirmation. The system can forcibly
  * terminate a homebrew app without allowing it to show a dialog. */
 static void request_exit(void) {
@@ -86,155 +84,6 @@ static void request_exit(void) {
         atomic_store(&app.download.cancelled, true);
     }
     app.close = true;
-}
-
-static void start_next_index(void) {
-    if (app.index_busy || !app.refresh_waiting) return;
-    CatalogSource source = CATALOG_NSROMS;
-    if ((app.refresh_waiting & (1u << CATALOG_ROMSNS)) && !app.catalogs[CATALOG_ROMSNS].count)
-        source = CATALOG_ROMSNS;
-    else
-        while (!(app.refresh_waiting & (1u << source))) ++source;
-    app.refresh_waiting &= ~(1u << source);
-    CatalogIndexJob *job = &app.index_job;
-    memset(job, 0, sizeof(*job));
-    atomic_init(&job->cancel, false);
-    atomic_init(&job->paused, app.download_busy);
-    atomic_init(&job->published, 0);
-    atomic_init(&job->page, 0);
-    atomic_init(&job->pages, 0);
-    job->source = source;
-    app.show_partial_index = app.catalogs[source].count == 0;
-    app.index_notice[source][0] = 0;
-    app.index_busy = start_worker(&app.index_thread, index_worker, job);
-    if (!app.index_busy) {
-        strcpy(app.index_notice[source], "Не вдалося запустити оновлення");
-    } else {
-        time_t now = time(NULL);
-        if (now > 0) {
-            app.settings.catalog_checked[source] = now;
-            save_settings(&app.settings);
-        }
-    }
-}
-
-void refresh_catalogs(void) {
-    app.refresh_waiting |= (1u << CATALOG_SOURCE_COUNT) - 1;
-    if (app.index_busy) app.refresh_waiting &= ~(1u << app.index_job.source);
-    start_next_index();
-}
-
-void update_description(void) {
-    SDL_DestroyTexture(app.description);
-    app.description = NULL;
-    app.description_scroll = 0;
-    const char *summary = app.show_original ? app.metadata.original : app.metadata.description;
-    if (app.port_description[0] &&
-        (use_romsns_page_media() ||
-         (app.romshq_catalog_match && !*summary)))
-        summary = app.port_description;
-    if (!*summary) return;
-    SDL_Surface *paragraph = TTF_RenderUTF8_Blended_Wrapped(app.normal, summary, gray, 750);
-    if (!paragraph) return;
-    app.description = SDL_CreateTextureFromSurface(app.renderer, paragraph);
-    SDL_FreeSurface(paragraph);
-}
-
-static void refresh_novelty_scores(void) {
-    for (size_t i = 0; i < app.entry_count; ++i)
-        app.novelty_scores[i] =
-            novelty_rank(&app.novelty, app.catalogs, &app.entries[i]);
-}
-
-static void remake_catalog(void) {
-    char keep[CATALOG_URL] = {0};
-    if (app.game_count) strcpy(keep, game_at(app.game_index)->page);
-    app.entry_count = merge_catalogs(app.catalogs, app.entries);
-    refresh_novelty_scores();
-    rebuild_view(keep[0] ? keep : NULL);
-}
-
-static void schedule_daily_catalogs(time_t now) {
-    if (!app.settings.auto_catalog) return;
-    for (unsigned source = 0; source < CATALOG_SOURCE_COUNT; ++source) {
-        if (app.index_busy && app.index_job.source == (CatalogSource)source) continue;
-        time_t cached = app.catalogs[source].saved_at;
-        time_t checked = app.settings.catalog_checked[source];
-        if (daily_check_due(now, cached) && daily_check_due(now, checked))
-            app.refresh_waiting |= 1u << source;
-    }
-}
-
-static void open_catalogs(void) {
-    for (unsigned source = 0; source < CATALOG_SOURCE_COUNT; ++source)
-        catalog_read_cache(&app.catalogs[source], (CatalogSource)source);
-    // Catalogs already on this device form a baseline. A later completed
-    // index refresh can then identify entries newly added to the catalog.
-    novelty_sync(&app.novelty, app.catalogs, (1u << CATALOG_SOURCE_COUNT) - 1);
-    remake_catalog();
-    schedule_daily_catalogs(time(NULL));
-    start_next_index();
-}
-
-static void pump_index(void) {
-    if (!app.index_busy) {
-        start_next_index();
-        return;
-    }
-    CatalogIndexJob *job = &app.index_job;
-    CatalogIndex *index = &app.catalogs[job->source];
-    bool game_request = app.gallery_busy || (app.game_tab == GAME_MEDIA && !app.gallery_requested);
-    for (unsigned source = 0; source < CATALOG_SOURCE_COUNT; ++source)
-        game_request |= app.catalog_busy[source];
-    game_request &= app.screen == GAME;
-    atomic_store(&job->paused, app.download_busy || game_request);
-    size_t published = atomic_load(&job->published);
-    bool romsns_batch_ready = job->source != CATALOG_ROMSNS || !index->count ||
-                             published >= index->count + CATALOG_PAGE_GAMES;
-    if (app.show_partial_index && published > index->count && romsns_batch_ready) {
-        size_t from = index->count;
-        memcpy(index->games + from, job->index.games + from, (published - from) * sizeof(Game));
-        index->count = published;
-        remake_catalog();
-    }
-    if (R_FAILED(waitSingle(waiterForThread(&app.index_thread), 0))) return;
-    threadWaitForExit(&app.index_thread);
-    threadClose(&app.index_thread);
-    app.index_busy = false;
-    if (job->complete) {
-        char keep[CATALOG_URL] = {0};
-        if (app.game_count) strcpy(keep, game_at(app.game_index)->page);
-        memcpy(index->games, job->index.games, job->index.count * sizeof(Game));
-        index->count = job->index.count;
-        index->saved_at = job->index.saved_at;
-        novelty_sync(&app.novelty, app.catalogs, 1u << job->source);
-        app.entry_count = merge_catalogs(app.catalogs, app.entries);
-        refresh_novelty_scores();
-        rebuild_view(keep[0] ? keep : NULL);
-    } else if (app.show_partial_index && published > index->count) {
-        memcpy(index->games + index->count, job->index.games + index->count,
-               (published - index->count) * sizeof(Game));
-        index->count = published;
-        remake_catalog();
-    }
-    strcpy(app.index_notice[job->source], job->error);
-}
-
-static void finish_jobs(void) {
-    // Order matters: a finished download clears download_busy, so the speed
-    // update skips that frame and the queue starts the next transfer (or
-    // closes for a staged update) in the same frame.
-    finish_update_check();
-    finish_catalog_jobs();
-    finish_download();
-    update_download_speed();
-    continue_queue();
-}
-
-static void pump_daily_checks(uint64_t ticks) {
-    if (ticks < app.background_check_at) return;
-    app.background_check_at = ticks + 60000;
-    schedule_daily_catalogs(time(NULL));
 }
 
 int clamp_file_scroll(int offset, size_t count) {

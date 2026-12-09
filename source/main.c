@@ -470,13 +470,15 @@ typedef enum {
 } DragArea;
 
 static DragArea drag_area(int x, int y) {
-    if (app.confirm_exit || app.fullscreen_shot) return DRAG_NONE;
-    if (update_dialog_visible())
+    enum layer top = top_layer(drag_area_layers, LAYERS_OF(drag_area_layers));
+    if (top == LAYER_CONFIRM_EXIT || top == LAYER_FULLSCREEN_SHOT) return DRAG_NONE;
+    if (top == LAYER_UPDATE_DIALOG)
         return app.update_details_open && x >= 170 && x < 1110 &&
                y >= UPDATE_NOTES_Y && y < UPDATE_NOTES_Y + UPDATE_NOTES_ROWS * UPDATE_NOTES_LINE ?
             DRAG_UPDATE_DETAILS : DRAG_NONE;
-    if (app.filters_open || app.delete_file[0] || app.confirm_install || app.choose_download) return DRAG_NONE;
-    if (app.settings_open)
+    if (top == LAYER_FILTERS || top == LAYER_DELETE_FILE || top == LAYER_CONFIRM_INSTALL ||
+        top == LAYER_CHOOSE_DOWNLOAD) return DRAG_NONE;
+    if (top == LAYER_SETTINGS)
         return x >= 180 && x < 1100 && y >= SETTINGS_Y &&
                y < SETTINGS_Y + SETTINGS_VISIBLE * SETTINGS_STEP ? DRAG_SETTINGS : DRAG_NONE;
     if (app.screen == LIBRARY && app.game_count && y >= GRID_VIEW_TOP && y < GRID_VIEW_BOTTOM) return DRAG_GRID;
@@ -490,7 +492,8 @@ static DragArea drag_area(int x, int y) {
 }
 
 static bool drag_scroll(DragArea area, int delta, int *remainder) {
-    if (app.confirm_exit || (update_dialog_visible() && area != DRAG_UPDATE_DETAILS)) return false;
+    if (layer_open(LAYER_CONFIRM_EXIT) || (layer_open(LAYER_UPDATE_DIALOG) && area != DRAG_UPDATE_DETAILS))
+        return false;
     if (area == DRAG_UPDATE_DETAILS) {
         int pixels = *remainder + delta;
         *remainder = pixels % UPDATE_NOTES_LINE;
@@ -538,13 +541,13 @@ static bool poll_touch(bool controller_input) {
     static DragArea area;
     HidTouchScreenState state = {0};
     bool have_state = hidGetTouchScreenStates(&state, 1) != 0;
-    if (update_in_progress()) {
+    if (layer_open(LAYER_UPDATING)) {
         touching = dragged = false;
         cancelled = !have_state || state.count != 0;
         return false;
     }
     if (!have_state) return false;
-    if (app.dimmed && state.count && !controller_input && !cancelled) {
+    if (layer_open(LAYER_DIMMED) && state.count && !controller_input && !cancelled) {
         wake_download_screen();
         touching = dragged = false;
         cancelled = true;

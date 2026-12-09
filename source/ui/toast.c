@@ -28,7 +28,7 @@ void toast_draw(void) {
     if (!toast_visible()) return;
     char line[320];
     snprintf(line, sizeof(line), "%s%s", message, with_undo ? tr("  ·  ZL Повернути") : "");
-    rect(724, 598, 520, 44, selected);
-    rect(724, 598, 3, 44, blue);
-    text(app.small, line, 740, 609, 492, white);
+    rect(724, 598, 520, 44, theme.surface2);
+    rect(724, 598, 3, 44, theme.accent);
+    text(app.small, line, 740, 609, 492, theme.text);
 }

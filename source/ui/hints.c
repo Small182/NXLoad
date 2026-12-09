@@ -136,7 +136,7 @@ static SDL_Texture *hint_round_texture(int diameter, SDL_Color ink) {
     for (size_t i = 0; i < sizeof(cache) / sizeof(cache[0]); ++i) {
         if (cache[i].texture && cache[i].diameter == diameter &&
             !memcmp(&cache[i].ink, &ink, sizeof(ink)) &&
-            !memcmp(&cache[i].fill, &selected, sizeof(selected)))
+            !memcmp(&cache[i].fill, &theme.surface2, sizeof(theme.surface2)))
             return cache[i].texture;
     }
 
@@ -166,9 +166,9 @@ static SDL_Texture *hint_round_texture(int diameter, SDL_Color ink) {
                 row[px] = SDL_MapRGBA(surface->format, 0, 0, 0, 0);
                 continue;
             }
-            const Uint8 red = (Uint8)((edge * ink.r + middle * selected.r) / covered);
-            const Uint8 green = (Uint8)((edge * ink.g + middle * selected.g) / covered);
-            const Uint8 blue = (Uint8)((edge * ink.b + middle * selected.b) / covered);
+            const Uint8 red = (Uint8)((edge * ink.r + middle * theme.surface2.r) / covered);
+            const Uint8 green = (Uint8)((edge * ink.g + middle * theme.surface2.g) / covered);
+            const Uint8 blue = (Uint8)((edge * ink.b + middle * theme.surface2.b) / covered);
             const Uint8 alpha = (Uint8)(covered * 255 / (samples * samples));
             row[px] = SDL_MapRGBA(surface->format, red, green, blue, alpha);
         }
@@ -179,7 +179,7 @@ static SDL_Texture *hint_round_texture(int diameter, SDL_Color ink) {
     SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
     BadgeTexture *entry = &cache[replace_index++ % (sizeof(cache) / sizeof(cache[0]))];
     if (entry->texture) SDL_DestroyTexture(entry->texture);
-    *entry = (BadgeTexture){texture, diameter, ink, selected};
+    *entry = (BadgeTexture){texture, diameter, ink, theme.surface2};
     return texture;
 }
 
@@ -223,7 +223,7 @@ static void hint_single_badge(const char *key, int x, int y, int height,
         }
         return;
     }
-    rect(x, y, width, height, selected);
+    rect(x, y, width, height, theme.surface2);
     SDL_Rect border = {x, y, width, height};
     SDL_SetRenderDrawColor(app.renderer, ink.r, ink.g, ink.b, ink.a);
     SDL_RenderDrawRect(app.renderer, &border);
@@ -345,5 +345,5 @@ void hide_help_footer(bool hidden) {
 void draw_help_footer(const char *message) {
     if (footer_hidden) return;
     // Keep the footer clean: badges sit directly on the screen, no extra panel.
-    draw_control_hints(app.small, message, 36, 662, 1208, gray, false);
+    draw_control_hints(app.small, message, 36, 662, 1208, theme.text2, false);
 }

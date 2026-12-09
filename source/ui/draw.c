@@ -15,21 +15,58 @@ static struct {
     uint64_t used;
 } text_cache[TEXT_SLOTS];
 static uint64_t text_use;
-SDL_Color background = {15, 19, 31, 255};
-SDL_Color panel = {24, 31, 48, 255};
-SDL_Color selected = {35, 63, 104, 255};
-SDL_Color white = {241, 244, 250, 255};
-SDL_Color gray = {166, 181, 210, 255};
-SDL_Color blue = {125, 182, 255, 255};
+/* The colour tokens of design README §3.2, one table per theme. No colour is
+ * written anywhere else: harness tools/gate/colour_check.py reads these two
+ * tables, checks the contrast pairs and fails on a colour literal outside. */
+#define HEX(rgb) {(Uint8)((rgb) >> 16), (Uint8)((rgb) >> 8), (Uint8)(rgb), 255}
+#define HEXA(rgb, alpha) {(Uint8)((rgb) >> 16), (Uint8)((rgb) >> 8), (Uint8)(rgb), alpha}
+const Theme theme_oled = {
+    .background = HEX(0x000000),
+    .surface = HEX(0x111111),
+    .surface2 = HEX(0x1C1C1C),
+    .line = HEX(0x2A2A2A),
+    .text = HEX(0xF2F2F2),
+    .text2 = HEX(0xA8A8A8),
+    .text3 = HEX(0x8A8A8A),
+    .accent = HEX(0x32FFCF),
+    .on_accent = HEX(0x000000),
+    .error = HEX(0xFF8A7D),
+    .done = HEX(0x6FD39A),
+    .update = HEX(0xFFC857),
+    .dlc = HEX(0xC9A2FF),
+    .scrim = HEXA(0x000000, 168),
+};
+static const Theme theme_light = {
+    .background = HEX(0xF4F6F8),
+    .surface = HEX(0xFFFFFF),
+    .surface2 = HEX(0xE9EEF3),
+    .line = HEX(0xD5DBE2),
+    .text = HEX(0x111418),
+    .text2 = HEX(0x4A5563),
+    .text3 = HEX(0x5B6573),
+    .accent = HEX(0x00806A),
+    .on_accent = HEX(0xFFFFFF),
+    .error = HEX(0xB42318),
+    .done = HEX(0x1A7F45),
+    .update = HEX(0x9A5B00),
+    .dlc = HEX(0x7A3FC4),
+    .scrim = HEXA(0x111418, 128),
+};
+Theme theme;
+
+/* The focus ring waits for the end of the frame (present): one slot, so a
+ * screen shows exactly one ring, a layer's ring replaces the screen's, and
+ * a scrim drops the ring of whatever it covers (README §3.1). */
+#define RING_REACH 6
+static struct {
+    bool set, clipped;
+    int x, y, w, h, radius;
+    SDL_Rect clip;
+} pending_ring;
 
 void apply_theme(void) {
-    bool light = app.settings.light_theme;
-    background = light ? (SDL_Color){238, 243, 249, 255} : (SDL_Color){15, 19, 31, 255};
-    panel = light ? (SDL_Color){255, 255, 255, 255} : (SDL_Color){24, 31, 48, 255};
-    selected = light ? (SDL_Color){207, 226, 248, 255} : (SDL_Color){35, 63, 104, 255};
-    white = light ? (SDL_Color){20, 34, 54, 255} : (SDL_Color){241, 244, 250, 255};
-    gray = light ? (SDL_Color){68, 87, 113, 255} : (SDL_Color){166, 181, 210, 255};
-    blue = light ? (SDL_Color){0, 82, 170, 255} : (SDL_Color){125, 182, 255, 255};
+    /* light_theme false is OLED: the blue dark theme is gone (DEC-5 №5). */
+    theme = app.settings.light_theme ? theme_light : theme_oled;
 }
 
 void rect(int x, int y, int w, int h, SDL_Color color) {
@@ -116,6 +153,75 @@ void icon_circle(int x, int y, int radius, int thickness, SDL_Color color) {
             SDL_RenderDrawLine(app.renderer, x + hole + 1, y + dy, x + outer, y + dy);
         }
     }
+}
+
+/* How far row i (0 at the edge) of a corner with this radius is inset; the
+ * same curve as round_rect, so a ring sits exactly on a rounded fill. */
+static int corner_inset(int radius, int i) {
+    if (i >= radius) return 0;
+    double dy = radius - i - 0.5;
+    return radius - (int)(SDL_sqrt((double)radius * radius - dy * dy) + 0.5);
+}
+
+void ring(int x, int y, int w, int h, int radius, int thickness, SDL_Color color) {
+    if (w <= 0 || h <= 0) return;
+    radius = SDL_min(radius, SDL_min(w, h) / 2);
+    int inner_radius = SDL_max(0, radius - thickness);
+    for (int row = 0; row < h; ++row) {
+        int edge = SDL_min(row, h - 1 - row);
+        int outer = corner_inset(radius, edge);
+        if (edge < thickness) {
+            rect(x + outer, y + row, w - 2 * outer, 1, color);
+            continue;
+        }
+        int inner = corner_inset(inner_radius, edge - thickness);
+        rect(x + outer, y + row, thickness + inner - outer, 1, color);
+        rect(x + w - thickness - inner, y + row, thickness + inner - outer, 1, color);
+    }
+}
+
+void focus_ring(int x, int y, int w, int h, int radius) {
+    pending_ring.set = true;
+    pending_ring.x = x;
+    pending_ring.y = y;
+    pending_ring.w = w;
+    pending_ring.h = h;
+    pending_ring.radius = radius;
+    /* A list that clips its rows lets the ring stick out by its own reach. */
+    pending_ring.clipped = SDL_RenderIsClipEnabled(app.renderer);
+    if (pending_ring.clipped) {
+        SDL_RenderGetClipRect(app.renderer, &pending_ring.clip);
+        pending_ring.clip.x -= RING_REACH;
+        pending_ring.clip.y -= RING_REACH;
+        pending_ring.clip.w += 2 * RING_REACH;
+        pending_ring.clip.h += 2 * RING_REACH;
+    }
+}
+
+void focus_box(int x, int y, int w, int h) {
+    rect(x, y, w, h, theme.surface2);
+    focus_ring(x, y, w, h, 0);
+}
+
+void scrim(void) {
+    pending_ring.set = false;
+    rect(0, 0, 1280, 720, theme.scrim);
+}
+
+void draw_focus_ring(void) {
+    if (!pending_ring.set) return;
+    /* 3 px of accent, 3 px away from the element. */
+    int radius = pending_ring.radius ? pending_ring.radius + RING_REACH : 0;
+    if (pending_ring.clipped) SDL_RenderSetClipRect(app.renderer, &pending_ring.clip);
+    ring(pending_ring.x - RING_REACH, pending_ring.y - RING_REACH, pending_ring.w + 2 * RING_REACH,
+         pending_ring.h + 2 * RING_REACH, radius, 3, theme.accent);
+    if (pending_ring.clipped) SDL_RenderSetClipRect(app.renderer, NULL);
+    pending_ring.set = false;
+}
+
+SDL_Color dim(SDL_Color ink, SDL_Color under) {
+    return (SDL_Color){(Uint8)((ink.r + under.r) / 2), (Uint8)((ink.g + under.g) / 2),
+                       (Uint8)((ink.b + under.b) / 2), 255};
 }
 
 void free_text_cache(void) {

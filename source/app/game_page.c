@@ -269,7 +269,7 @@ void update_description(void) {
          (app.romshq_catalog_match && !*summary)))
         summary = app.port_description;
     if (!*summary) return;
-    SDL_Surface *paragraph = TTF_RenderUTF8_Blended_Wrapped(app.normal, summary, gray, 750);
+    SDL_Surface *paragraph = TTF_RenderUTF8_Blended_Wrapped(app.normal, summary, theme.text2, 750);
     if (!paragraph) return;
     app.description = SDL_CreateTextureFromSurface(app.renderer, paragraph);
     SDL_FreeSurface(paragraph);

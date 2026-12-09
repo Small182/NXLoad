@@ -30,14 +30,15 @@ void draw_settings(void) {
         app.settings.light_theme ? "Світла" : "Темна",
         app.settings.english ? "English" : "Українська", "", "", /* as-is */
     };
-    text(app.large, "Налаштування", 195, 89, 920, white);
+    text(app.large, "Налаштування", 195, 89, 920, theme.text);
     size_t first = first_visible(app.settings_row, SETTINGS_VISIBLE);
     for (size_t i = first; i < SETTINGS_ROWS && i < first + SETTINGS_VISIBLE; ++i) {
         int y = SETTINGS_Y + (int)(i - first) * SETTINGS_STEP;
-        rect(180, y, 920, 38, i == app.settings_row ? selected : panel);
-        text(app.normal, labels[i], 195, y + 9, 560, white);
+        if (i == app.settings_row) focus_box(180, y, 920, 38);
+        else rect(180, y, 920, 38, theme.surface);
+        text(app.normal, labels[i], 195, y + 9, 560, theme.text);
         if (*values[i])
-            right_text(app.small, values[i], 755, y + 12, 330, i == app.settings_row ? blue : gray);
+            right_text(app.small, values[i], 755, y + 12, 330, i == app.settings_row ? theme.text : theme.text2);
     }
     if (app.index_busy || app.refresh_waiting) {
         char status[128];
@@ -46,7 +47,7 @@ void draw_settings(void) {
         if (app.download_busy) strcpy(status, "Оновлення каталогів чекає завершення завантаження");
         else if (pages) snprintf(status, sizeof(status), tr("Оновлення каталогів · %u / %u"), page, pages);
         else strcpy(status, "Оновлення каталогів…");
-        text(app.small, status, 195, 566, 895, gray);
+        text(app.small, status, 195, 566, 895, theme.text2);
     } else {
         char status[CATALOG_SOURCE_COUNT * (CATALOG_TEXT + 20)] = {0};
         char *next = status;
@@ -58,12 +59,12 @@ void draw_settings(void) {
             if (written < 0 || (size_t)written >= remaining) break;
             next += written;
         }
-        text(app.small, status, 195, 566, 895, gray);
+        text(app.small, status, 195, 566, 895, theme.text2);
     }
     const char *update = app.update_ready ? "Оновлення очікує завершення черги" :
         app.download_busy && app.active_transfer.app_update ? "Перевірка або завантаження NXLoad…" :
         app.update_notice;
-    text(app.small, update, 195, 592, 895, blue);
-    text(app.small, app.settings_notice, 195, 618, 895, blue);
+    text(app.small, update, 195, 592, 895, theme.accent);
+    text(app.small, app.settings_notice, 195, 618, 895, theme.accent);
     draw_help_footer("A  Обрати    B  Назад");
 }

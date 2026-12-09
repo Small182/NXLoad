@@ -15,29 +15,29 @@
 #include "ui/hints.h"
 
 static void draw_update_details(const char *version) {
-    rect(140, 106, 1000, 508, panel);
-    text(app.large, "Деталі оновлення", 176, 126, UPDATE_NOTES_WIDTH, white);
-    text(app.small, version, 176, 178, UPDATE_NOTES_WIDTH, gray);
+    rect(140, 106, 1000, 508, theme.surface);
+    text(app.large, "Деталі оновлення", 176, 126, UPDATE_NOTES_WIDTH, theme.text);
+    text(app.small, version, 176, 178, UPDATE_NOTES_WIDTH, theme.text2);
     if (!app.update_line_count)
-        text(app.normal, "Опис оновлення недоступний", 176, UPDATE_NOTES_Y, UPDATE_NOTES_WIDTH, gray);
+        text(app.normal, "Опис оновлення недоступний", 176, UPDATE_NOTES_Y, UPDATE_NOTES_WIDTH, theme.text2);
     for (int row = 0; row < UPDATE_NOTES_ROWS && app.update_details_scroll + row < app.update_line_count; ++row) {
         int i = app.update_details_scroll + row;
         char line[256];
         size_t length = app.update_lines[i].length;
         memcpy(line, app.update_check.details + app.update_lines[i].offset, length);
         line[length] = 0;
-        text(app.small, line, 176, UPDATE_NOTES_Y + row * UPDATE_NOTES_LINE, UPDATE_NOTES_WIDTH, white);
+        text(app.small, line, 176, UPDATE_NOTES_Y + row * UPDATE_NOTES_LINE, UPDATE_NOTES_WIDTH, theme.text);
     }
     if (app.update_line_count > UPDATE_NOTES_ROWS) {
-        draw_control_hints(app.small, "↑ / ↓  Прокрутити", 176, 576, 480, gray, false);
+        draw_control_hints(app.small, "↑ / ↓  Прокрутити", 176, 576, 480, theme.text2, false);
         int height = UPDATE_NOTES_LINE * UPDATE_NOTES_ROWS;
         int thumb = SDL_max(16, height * UPDATE_NOTES_ROWS / app.update_line_count);
         int top = (height - thumb) * app.update_details_scroll / (app.update_line_count - UPDATE_NOTES_ROWS);
-        rect(1107, UPDATE_NOTES_Y, 3, height, selected);
-        rect(1107, UPDATE_NOTES_Y + top, 3, thumb, blue);
+        rect(1107, UPDATE_NOTES_Y, 3, height, theme.line);
+        rect(1107, UPDATE_NOTES_Y + top, 3, thumb, theme.accent);
     }
-    rect(820, 567, 278, 38, selected);
-    draw_control_hints(app.small, "B  Назад", 832, 576, 250, blue, true);
+    rect(820, 567, 278, 38, theme.surface2);
+    draw_control_hints(app.small, "B  Назад", 832, 576, 250, theme.text, true);
 }
 
 const Dialog *update_offer_dialog(void) {
@@ -82,9 +82,9 @@ static void draw_update_spinner(int x, int y) {
         unsigned age = (unsigned)((head + segments - i) % segments);
         unsigned bright = 100 - 6 * age;
         SDL_Color color = {
-            (white.r * bright + panel.r * (100 - bright)) / 100,
-            (white.g * bright + panel.g * (100 - bright)) / 100,
-            (white.b * bright + panel.b * (100 - bright)) / 100, 255,
+            (theme.text.r * bright + theme.surface.r * (100 - bright)) / 100,
+            (theme.text.g * bright + theme.surface.g * (100 - bright)) / 100,
+            (theme.text.b * bright + theme.surface.b * (100 - bright)) / 100, 255,
         };
         float dx = directions[i].x, dy = directions[i].y;
         float inner_x = x + 24 * dx, inner_y = y + 24 * dy;
@@ -102,25 +102,25 @@ static void draw_update_spinner(int x, int y) {
 }
 
 void draw_update_progress(void) {
-    rect(0, 0, 1280, 720, background);
-    rect(190, 216, 900, 268, panel);
-    text(app.large, "Оновлення NXLoad", 224, 245, 828, white);
+    rect(0, 0, 1280, 720, theme.background);
+    rect(190, 216, 900, 268, theme.surface);
+    text(app.large, "Оновлення NXLoad", 224, 245, 828, theme.text);
     if (update_waiting_for_install()) {
-        centered_text(app.normal, "Очікуйте встановлення", 224, 323, 828, blue);
+        centered_text(app.normal, "Очікуйте встановлення", 224, 323, 828, theme.accent);
         draw_update_spinner(640, 410);
         return;
     }
-    text(app.normal, "Завантаження оновлення NXLoad…", 224, 323, 828, gray);
+    text(app.normal, "Завантаження оновлення NXLoad…", 224, 323, 828, theme.text2);
     uint64_t total = atomic_load(&app.download.total);
     if (!total) return;
     uint64_t have = atomic_load(&app.download.received);
     double progress = SDL_min(1.0, (double)have / total);
-    rect(224, 382, 828, 8, selected);
-    rect(224, 382, (int)(828 * progress), 8, blue);
+    rect(224, 382, 828, 8, theme.line);
+    rect(224, 382, (int)(828 * progress), 8, theme.accent);
     char line[96];
     snprintf(line, sizeof(line), tr("%.1f%%  ·  %.1f / %.1f МіБ  ·  %.1f МіБ/с"),
              100 * progress, have / 1048576.0, total / 1048576.0, app.speed / 1048576.0);
-    text(app.small, line, 224, 405, 828, gray);
+    text(app.small, line, 224, 405, 828, theme.text2);
 }
 
 /* Ukrainian has three plural forms: 1 (21, 31...), 2-4 (22-24...), the rest. */

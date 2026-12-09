@@ -123,17 +123,15 @@ static size_t wrap(const char *source, char lines[][192], size_t room) {
 
 static void draw_button(const char *label, int x, int y, int w, bool focused,
                         bool disabled, double progress) {
-    if (focused && progress <= 0) {
-        round_rect(x, y, w, BUTTON_H, 12, blue);
-    } else {
-        if (focused) round_rect(x - 3, y - 3, w + 6, BUTTON_H + 6, 14, blue);
-        round_rect(x, y, w, BUTTON_H, 12, selected);
-        if (progress > 0) {
-            int fill = (int)(w * SDL_min(1.0, progress));
-            rect(x + 6, y + 6, SDL_max(0, fill - 12), BUTTON_H - 12, blue);
-        }
+    /* README §3.1: the focused button is raised with the ring; holding A fills
+     * an accent bar under the label, never behind it (text on accent fails). */
+    round_rect(x, y, w, BUTTON_H, 12, focused ? theme.surface2 : theme.surface);
+    if (focused) focus_ring(x, y, w, BUTTON_H, 12);
+    if (progress > 0) {
+        int fill = (int)((w - 24) * SDL_min(1.0, progress));
+        rect(x + 12, y + BUTTON_H - 10, fill, 4, theme.accent);
     }
-    SDL_Color ink = disabled ? gray : white;
+    SDL_Color ink = disabled ? dim(theme.text, focused ? theme.surface2 : theme.surface) : theme.text;
     if (strstr(label, "  "))
         draw_control_hints(app.normal, label, x + 12, y + (BUTTON_H - 30) / 2, w - 24, ink, HINTS_CENTER);
     else
@@ -145,35 +143,41 @@ void dialog_draw(const Dialog *dialog) {
     SDL_BlendMode mode;
     SDL_GetRenderDrawBlendMode(app.renderer, &mode);
     SDL_SetRenderDrawBlendMode(app.renderer, SDL_BLENDMODE_BLEND);
-    rect(0, 0, 1280, 720, (SDL_Color){0, 0, 0, 168});
+    scrim();
     SDL_SetRenderDrawBlendMode(app.renderer, mode);
 
     char lines[WRAPPED][192];
     size_t line_count = 0;
     for (size_t i = 0; i < DIALOG_LINES && dialog->lines[i] && line_count < WRAPPED; ++i)
         line_count += wrap(dialog->lines[i], lines + line_count, WRAPPED - line_count);
+    bool ordinary = dialog->kind == DIALOG_ORDINARY;
     int height = PAD + TITLE_H + (line_count ? 12 + (int)line_count * LINE_H : 0) +
                  (dialog->row_count ? 16 + (int)dialog->row_count * ROW_H : 0) +
                  28 + BUTTON_H + PAD;
     int y = (720 - height) / 2;
-    round_rect(PANEL_X, y, PANEL_W, height, 16, panel);
+    round_rect(PANEL_X, y, PANEL_W, height, 16, theme.surface);
+    ring(PANEL_X, y, PANEL_W, height, 16, 2, theme.line);
     int x = PANEL_X + PAD, width = PANEL_W - 2 * PAD;
     y += PAD;
-    text(dialog_title_font, dialog->title, x, y, width, white);
+    text(dialog_title_font, dialog->title, x, y, width, theme.text);
     y += TITLE_H;
     if (line_count) y += 12;
     for (size_t i = 0; i < line_count; ++i, y += LINE_H)
-        text(dialog_body_font, lines[i], x, y, width, gray);
+        text(dialog_body_font, lines[i], x, y, width, theme.text2);
     if (dialog->row_count) {
         y += 16;
         for (size_t i = 0; i < dialog->row_count; ++i, y += ROW_H) {
             bool on = dialog->row && *dialog->row == i;
-            if (on) {
-                round_rect(x, y + 4, width, ROW_H - 8, 10, selected);
-                rect(x, y + 14, 4, ROW_H - 28, blue);
+            /* In an ordinary dialog A takes the row: the focus. Otherwise A
+             * takes a button and the row is the selected value: a bar only. */
+            if (on && ordinary) {
+                round_rect(x, y + 4, width, ROW_H - 8, 10, theme.surface2);
+                focus_ring(x, y + 4, width, ROW_H - 8, 10);
+            } else if (on) {
+                rect(x, y + 14, 4, ROW_H - 28, theme.accent);
             }
             text(app.normal, dialog->rows[i], x + 20, y + (ROW_H - TTF_FontHeight(app.normal)) / 2,
-                 width - 40, on ? white : gray);
+                 width - 40, on ? theme.text : theme.text2);
         }
     }
     y += 28;
@@ -181,7 +185,6 @@ void dialog_draw(const Dialog *dialog) {
     const char *labels[3];
     size_t count = 0;
     char back[96], action[160], extra[96];
-    bool ordinary = dialog->kind == DIALOG_ORDINARY;
     snprintf(back, sizeof(back), "B  %s", tr(dialog->back));
     snprintf(action, sizeof(action), ordinary ? "A  %s" : "%s", tr(dialog->action));
     labels[count++] = back;

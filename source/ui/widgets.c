@@ -4,17 +4,16 @@
 #include "ui/draw.h"
 
 void row(size_t i, size_t cursor, int x, int y, int width, const char *label) {
-    if (i == cursor) {
-        rect(x, y, width, 42, selected);
-        rect(x, y, 3, 42, blue);
-    }
-    text(app.normal, label, x + 11, y + 8, width - 22, i == cursor ? white : gray);
+    if (i == cursor) focus_box(x, y, width, 42);
+    text(app.normal, label, x + 11, y + 8, width - 22, i == cursor ? theme.text : theme.text2);
 }
 
 size_t first_visible(size_t selected_index, size_t rows) {
     return selected_index < rows ? 0 : selected_index - rows + 1;
 }
 
+/* The star sits on cover art, so it keeps the OLED colours in both themes:
+ * a gold star with a black shadow reads on any picture. */
 void draw_favorite_star(int x, int y) {
     static const SDL_Point points[] = {
         {14, 14}, {14, 0}, {18, 9}, {28, 10}, {21, 17}, {23, 27},
@@ -27,14 +26,14 @@ void draw_favorite_star(int x, int y) {
     SDL_Vertex vertices[sizeof(points) / sizeof(*points)] = {0};
     for (size_t i = 0; i < sizeof(vertices) / sizeof(*vertices); ++i) {
         vertices[i].position = (SDL_FPoint){x + points[i].x + 1, y + points[i].y + 2};
-        vertices[i].color = (SDL_Color){40, 25, 8, 255};
+        vertices[i].color = theme_oled.background;
     }
     SDL_RenderGeometry(app.renderer, NULL, vertices, sizeof(vertices) / sizeof(*vertices),
                        triangles, sizeof(triangles) / sizeof(*triangles));
     for (size_t i = 0; i < sizeof(vertices) / sizeof(*vertices); ++i) {
         vertices[i].position.x -= 1;
         vertices[i].position.y -= 2;
-        vertices[i].color = (SDL_Color){255, 201, 75, 255};
+        vertices[i].color = theme_oled.update;
     }
     SDL_RenderGeometry(app.renderer, NULL, vertices, sizeof(vertices) / sizeof(*vertices),
                        triangles, sizeof(triangles) / sizeof(*triangles));

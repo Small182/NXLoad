@@ -188,6 +188,12 @@ static void prepare_frame(void) {
     }
 }
 
+/* The one focus ring goes on last, over every layer, then the frame shows. */
+static void present(void) {
+    draw_focus_ring();
+    SDL_RenderPresent(app.renderer);
+}
+
 void draw(void) {
     prepare_frame();
     /* The screen's footer hides under a dialog (design §2.2). */
@@ -197,34 +203,35 @@ void draw(void) {
     enum layer base = top_layer(draw_base_layers, LAYERS_OF(draw_base_layers));
     if (base == LAYER_UPDATING) {
         draw_update_progress();
-        SDL_RenderPresent(app.renderer);
+        present();
         return;
     }
     if (base == LAYER_TRAILER) {
         draw_trailer();
         if (layer_open(LAYER_CONFIRM_INSTALL)) draw_installer_dialog();
         if (layer_open(LAYER_CONFIRM_EXIT)) draw_exit_confirmation();
-        SDL_RenderPresent(app.renderer);
+        present();
         return;
     }
     if (base == LAYER_DIMMED) {
         /* Black over everything, dialogs too: the waking press reaches none. */
-        SDL_SetRenderDrawColor(app.renderer, 0, 0, 0, 255);
+        SDL_SetRenderDrawColor(app.renderer, theme_oled.background.r, theme_oled.background.g,
+                               theme_oled.background.b, theme_oled.background.a);
         SDL_RenderClear(app.renderer);
-        SDL_RenderPresent(app.renderer);
+        present();
         return;
     }
     if (base == LAYER_FULLSCREEN_SHOT) {
-        rect(0, 0, 1280, 720, (SDL_Color){0, 0, 0, 255});
+        rect(0, 0, 1280, 720, theme_oled.background);
         draw_game_screenshots();
         if (layer_open(LAYER_CONFIRM_INSTALL)) draw_installer_dialog();
         if (layer_open(LAYER_CONFIRM_EXIT)) draw_exit_confirmation();
-        SDL_RenderPresent(app.renderer);
+        present();
         return;
     }
-    rect(0, 0, 1280, 720, background);
-    text(app.large, "NXLoad", 40, 24, 320, white);
-    text(app.small, NXLOAD_VERSION, 206, 44, 120, gray);
+    rect(0, 0, 1280, 720, theme.background);
+    text(app.large, "NXLoad", 40, 24, 320, theme.text);
+    text(app.small, NXLOAD_VERSION, 206, 44, 120, theme.text2);
     draw_header();
     /* The four layers above have returned; this is the old settings check,
      * in place, so no check moves across a draw call. */
@@ -234,7 +241,7 @@ void draw(void) {
         if (over == LAYER_CONFIRM_INSTALL) draw_installer_dialog();
         else if (over == LAYER_UPDATE_DIALOG) draw_update_dialog();
         if (layer_open(LAYER_CONFIRM_EXIT)) draw_exit_confirmation();
-        SDL_RenderPresent(app.renderer);
+        present();
         return;
     }
     if (app.screen == LIBRARY) draw_library();
@@ -292,7 +299,7 @@ void draw(void) {
         dialog_draw(downloads_dialog());
     }
     if (layer_open(LAYER_CONFIRM_EXIT)) draw_exit_confirmation();
-    SDL_RenderPresent(app.renderer);
+    present();
 }
 
 void wait_for_thread(Thread *thread) {

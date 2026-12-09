@@ -168,9 +168,9 @@ void draw_panel(void) {
     SDL_BlendMode mode;
     SDL_GetRenderDrawBlendMode(app.renderer, &mode);
     SDL_SetRenderDrawBlendMode(app.renderer, SDL_BLENDMODE_BLEND);
-    rect(0, 0, 1280, 720, (SDL_Color){0, 0, 0, 168});
+    scrim();
     SDL_SetRenderDrawBlendMode(app.renderer, mode);
-    rect(PANEL_LEFT, 0, PANEL_WIDTH, 720, panel);
+    rect(PANEL_LEFT, 0, PANEL_WIDTH, 720, theme.surface);
 
     const char *screen = app.screen == LIBRARY ? "Каталог" : app.screen == GAME ? "Гра" :
                          queue_side() ? "Черга" : "Збережені";
@@ -178,24 +178,24 @@ void draw_panel(void) {
     for (size_t i = 0; i < count; ++i) {
         if (i == 0 || i == nxload) {
             if (i) y += 16;
-            text(app.small, i ? "NXLoad" : screen, x, y + 12, width, gray);
+            text(app.small, i ? "NXLoad" : screen, x, y + 12, width, theme.text2);
             y += SECTION;
         }
         if (i == focus) {
-            round_rect(x - 8, y + 4, width + 16, ROW - 8, 10, selected);
-            rect(x - 8, y + 14, 4, ROW - 28, blue);
+            round_rect(x - 8, y + 4, width + 16, ROW - 8, 10, theme.surface2);
+            focus_ring(x - 8, y + 4, width + 16, ROW - 8, 10);
         }
         int middle = y + (ROW - TTF_FontHeight(app.normal)) / 2;
-        text(app.normal, label(list[i]), x + 12, middle, width - 100, i == focus ? white : gray);
+        text(app.normal, label(list[i]), x + 12, middle, width - 100, i == focus ? theme.text : theme.text2);
         const char *key = glyph(list[i]);
         if (key) {
             /* ZR+X: two badges, X on the right. */
             int right = x + width, top = y + (ROW - 30) / 2;
             bool pair = !strcmp(key, "ZR+X");
-            right -= draw_hint_glyph(pair ? "X" : key, right, top, gray);
-            if (pair) draw_hint_glyph("ZR", right - 6, top, gray);
+            right -= draw_hint_glyph(pair ? "X" : key, right, top, theme.text2);
+            if (pair) draw_hint_glyph("ZR", right - 6, top, theme.text2);
         }
         y += ROW;
     }
-    draw_control_hints(app.normal, tr("A  Обрати    B  Закрити"), x, 720 - 60, width, gray, HINTS_RIGHT);
+    draw_control_hints(app.normal, tr("A  Обрати    B  Закрити"), x, 720 - 60, width, theme.text2, HINTS_RIGHT);
 }

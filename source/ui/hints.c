@@ -264,7 +264,7 @@ typedef struct {
 
 void draw_control_hints(TTF_Font *font, const char *message,
                                int x, int y, int width, SDL_Color color,
-                               bool right_aligned) {
+                               int align) {
     if (width <= 0 || !message || !*message) return;
     char translated[1024];
     snprintf(translated, sizeof(translated), "%s", tr(message));
@@ -312,7 +312,8 @@ void draw_control_hints(TTF_Font *font, const char *message,
     int used = fixed;
     for (size_t i = 0; i < count; ++i)
         used += (int)(items[i].pixels * scale);
-    int cursor = x + (right_aligned ? SDL_max(0, width - used) : 0);
+    int cursor = x + (align == HINTS_RIGHT ? SDL_max(0, width - used) :
+                      align == HINTS_CENTER ? SDL_max(0, width - used) / 2 : 0);
     for (size_t i = 0; i < count; ++i) {
         if (cursor + items[i].badge > x + width) break;
         hint_badge(items[i].key, cursor, y, height, color);
@@ -327,7 +328,14 @@ void draw_control_hints(TTF_Font *font, const char *message,
     }
 }
 
+static bool footer_hidden;
+
+void hide_help_footer(bool hidden) {
+    footer_hidden = hidden;
+}
+
 void draw_help_footer(const char *message) {
+    if (footer_hidden) return;
     // Keep the footer clean: badges sit directly on the screen, no extra panel.
     draw_control_hints(app.small, message, 36, 662, 1208, gray, false);
 }

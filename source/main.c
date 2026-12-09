@@ -266,7 +266,10 @@ static bool start(int argc, char **argv, Session *s) {
         app.small = font_open(&font, 18);
         app.normal = font_open(&font, 23);
         app.large = font_open(&font, 39);
-        s->ok = app.window && app.renderer && app.small && app.normal && app.large;
+        dialog_title_font = font_open(&font, 30);
+        dialog_body_font = font_open(&font, 20);
+        s->ok = app.window && app.renderer && app.small && app.normal && app.large &&
+                dialog_title_font && dialog_body_font;
     }
     if (s->ok) {
         log_info("SDL: window, renderer and fonts ready");
@@ -325,6 +328,7 @@ static void run(Session *s) {
                 next_scroll = now + 110;
             }
             held = vertical;
+            track_dialog(padGetButtons(&s->pad));
             input(buttons);
             update_header_status(now, s->battery_service);
             request_game_files();
@@ -334,7 +338,7 @@ static void run(Session *s) {
             pump_trailers();
             bool cover_finished = pump_covers();
             yield_unpack_for_game_requests();
-            if (app.trailer_open || buttons || cover_finished || now >= next_frame) {
+            if (app.trailer_open || buttons || cover_finished || dialog_holding() || now >= next_frame) {
                 draw();
                 next_frame = now + (update_waiting_for_install() ? UPDATE_SPINNER_FRAME_MS : 150);
             }
@@ -456,6 +460,8 @@ static void stop(Session *s) {
     if (app.small) TTF_CloseFont(app.small);
     if (app.normal) TTF_CloseFont(app.normal);
     if (app.large) TTF_CloseFont(app.large);
+    if (dialog_title_font) TTF_CloseFont(dialog_title_font);
+    if (dialog_body_font) TTF_CloseFont(dialog_body_font);
     if (app.renderer) SDL_DestroyRenderer(app.renderer);
     if (app.window) SDL_DestroyWindow(app.window);
     IMG_Quit();

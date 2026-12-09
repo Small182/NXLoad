@@ -2,6 +2,7 @@
 #define NXLOAD_UI_DIALOGS_H
 
 #include "app/app.h"
+#include "ui/dialog.h"
 
 /* The dialogs, split out of main.c: the update offer and its details,
  * the update progress with its spinner, the exit confirmation and the
@@ -10,5 +11,11 @@ void draw_update_dialog(void);
 void draw_update_progress(void);
 void draw_exit_confirmation(void);
 void draw_installer_dialog(void);
+/* The dialogs as ui/dialog.c draws them; input and draw share them. */
+const Dialog *update_offer_dialog(void);
+const Dialog *exit_dialog(void);
+const Dialog *installer_dialog(void);
+const Dialog *choose_download_dialog(void);
+const Dialog *delete_file_dialog(void);
 
 #endif

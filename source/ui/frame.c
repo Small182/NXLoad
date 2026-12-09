@@ -53,6 +53,7 @@
 #include "ui/screen_settings.h"
 #include "ui/screen_game.h"
 #include "ui/screen_downloads.h"
+#include "ui/dialog.h"
 #include "ui/dialogs.h"
 #include "ui/input.h"
 #include "ui/input_dialogs.h"
@@ -78,23 +79,39 @@ static void request_exit(void) {
     app.close = true;
 }
 
+/* The layers drawn as a dialog of ui/dialog.c ("+" does nothing there). */
+static bool dialog_layer(enum layer layer) {
+    return layer == LAYER_CONFIRM_EXIT || layer == LAYER_CONFIRM_INSTALL ||
+           (layer == LAYER_UPDATE_DIALOG && !app.update_details_open) ||
+           layer == LAYER_CHOOSE_DOWNLOAD || layer == LAYER_DELETE_FILE;
+}
+
+void track_dialog(u64 held) {
+    enum layer top = top_layer(input_layers, LAYERS_OF(input_layers));
+    dialog_track(dialog_layer(top) ? (int)top : 0, held);
+}
+
 void input(u64 buttons) {
-    if (!buttons) return;
+    if (!buttons && !dialog_holding()) return;
     enum layer top = top_layer(input_layers, LAYERS_OF(input_layers));
     if (top == LAYER_UPDATING) return;
-    if (top == LAYER_CONFIRM_EXIT) { input_confirm_exit(buttons); return; }
+    switch (top) {
+    case LAYER_CONFIRM_EXIT: input_confirm_exit(buttons); return;
+    case LAYER_CONFIRM_INSTALL: input_confirm_install(buttons); return;
+    case LAYER_UPDATE_DIALOG: input_update_dialog(buttons); return;
+    case LAYER_CHOOSE_DOWNLOAD: input_download_choice(buttons); return;
+    case LAYER_DELETE_FILE: input_delete_file(buttons); return;
+    default: break;
+    }
+    if (!buttons) return;
     if (buttons & HidNpadButton_Plus) {
         request_exit();
         return;
     }
     switch (top) {
     case LAYER_DIMMED: input_dimmed(buttons); return;
-    case LAYER_CONFIRM_INSTALL: input_confirm_install(buttons); return;
-    case LAYER_UPDATE_DIALOG: input_update_dialog(buttons); return;
     case LAYER_TRAILER: input_trailer(buttons); return;
     case LAYER_FULLSCREEN_SHOT: input_fullscreen_shot(buttons); return;
-    case LAYER_CHOOSE_DOWNLOAD: input_download_choice(buttons); return;
-    case LAYER_DELETE_FILE: input_delete_file(buttons); return;
     case LAYER_SETTINGS: input_settings(buttons); return;
     case LAYER_FILTERS: input_filters(buttons); return;
     default: break;
@@ -142,6 +159,10 @@ static void prepare_frame(void) {
 
 void draw(void) {
     prepare_frame();
+    /* The screen's footer hides under a dialog (design §2.2). */
+    hide_help_footer(layer_open(LAYER_CONFIRM_EXIT) || layer_open(LAYER_CONFIRM_INSTALL) ||
+                     layer_open(LAYER_UPDATE_DIALOG) || layer_open(LAYER_CHOOSE_DOWNLOAD) ||
+                     layer_open(LAYER_DELETE_FILE));
     enum layer base = top_layer(draw_base_layers, LAYERS_OF(draw_base_layers));
     if (base == LAYER_UPDATING) {
         draw_update_progress();
@@ -216,18 +237,9 @@ void draw(void) {
     if (dialog == LAYER_CONFIRM_INSTALL) {
         draw_installer_dialog();
     } else if (dialog == LAYER_CHOOSE_DOWNLOAD) {
-        rect(190, 200, 900, 305, panel);
-        text(app.large, "Дія з файлом", 224, 230, 828, white);
-        text(app.small, app.draft_transfer.name, 224, 284, 828, gray);
-        row(0, app.download_choice, 225, 324, 828, app.draft_transfer.unpack ? "Розпакувати" : "Завантажити");
-        row(1, app.download_choice, 225, 384, 828, app.draft_transfer.unpack ? "Розпакувати й встановити" : "Завантажити й встановити");
-        draw_control_hints(app.small, "A  Обрати     B  Назад", 224, 451, 828, gray, false);
+        dialog_draw(choose_download_dialog());
     } else if (dialog == LAYER_DELETE_FILE) {
-        rect(190, 200, 900, 305, selected);
-        text(app.large, "Видалити файл?", 224, 230, 828, white);
-        text(app.normal, app.delete_file, 224, 298, 828, white);
-        draw_control_hints(app.normal, "A  Видалити", 224, 425, 396, blue, false);
-        draw_control_hints(app.normal, "B  Скасувати", 656, 425, 390, gray, false);
+        dialog_draw(delete_file_dialog());
     }
     if (layer_open(LAYER_CONFIRM_EXIT)) draw_exit_confirmation();
     SDL_RenderPresent(app.renderer);

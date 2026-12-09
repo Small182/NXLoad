@@ -3,6 +3,7 @@
 
 #include <string.h>
 
+#include "ui/dialogs.h"
 #include "ui/input.h"
 #include "app/queue_file.h"
 #include "app/transfer_state.h"
@@ -10,18 +11,23 @@
 #include "app/saved.h"
 
 void input_download_choice(u64 buttons) {
-    app.download_choice = move(app.download_choice, 2, buttons);
-    if (buttons & HidNpadButton_B) app.choose_download = false;
-    else if (buttons & HidNpadButton_A) {
+    switch (dialog_input(choose_download_dialog(), buttons)) {
+    case DIALOG_BACK: app.choose_download = false; break;
+    case DIALOG_ACTION:
         app.choose_download = false;
         app.draft_transfer.install_after_download = app.download_choice == 1;
         strcpy(app.notice, enqueue_transfer(&app.draft_transfer));
+        break;
+    default: break;
     }
 }
 
 void input_delete_file(u64 buttons) {
-    if (buttons & HidNpadButton_A) delete_saved_file();
-    if (buttons & HidNpadButton_B) app.delete_file[0] = 0;
+    switch (dialog_input(delete_file_dialog(), buttons)) {
+    case DIALOG_ACTION: delete_saved_file(); break;
+    case DIALOG_BACK: app.delete_file[0] = 0; break;
+    default: break;
+    }
 }
 
 void input_downloads(u64 buttons) {

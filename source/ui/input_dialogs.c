@@ -4,6 +4,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "ui/dialogs.h"
 #include "ui/input.h"
 #include "app/power.h"
 #include "app/update_flow.h"
@@ -70,11 +71,13 @@ static void open_installer(void) {
 }
 
 void input_confirm_exit(u64 buttons) {
-    if (buttons & HidNpadButton_A) {
+    switch (dialog_input(exit_dialog(), buttons)) {
+    case DIALOG_ACTION:
         app.confirm_exit = false;
         app.close = true;
-    } else if (buttons & (HidNpadButton_B | HidNpadButton_Plus)) {
-        app.confirm_exit = false;
+        break;
+    case DIALOG_BACK: app.confirm_exit = false; break;
+    default: break;
     }
 }
 
@@ -83,8 +86,11 @@ void input_dimmed(u64 buttons) {
 }
 
 void input_confirm_install(u64 buttons) {
-    if (buttons & HidNpadButton_B) app.confirm_install = false;
-    else if (buttons & HidNpadButton_A) open_installer();
+    switch (dialog_input(installer_dialog(), buttons)) {
+    case DIALOG_BACK: app.confirm_install = false; break;
+    case DIALOG_ACTION: open_installer(); break;
+    default: break;
+    }
 }
 
 void input_update_dialog(u64 buttons) {
@@ -92,7 +98,12 @@ void input_update_dialog(u64 buttons) {
         if (buttons & (HidNpadButton_B | HidNpadButton_X)) app.update_details_open = false;
         else if (buttons & up_buttons) scroll_update_details(-1);
         else if (buttons & down_buttons) scroll_update_details(1);
-    } else if (buttons & HidNpadButton_A) respond_to_update(true);
-    else if (buttons & HidNpadButton_B) respond_to_update(false);
-    else if (buttons & HidNpadButton_X) open_update_details();
+        return;
+    }
+    switch (dialog_input(update_offer_dialog(), buttons)) {
+    case DIALOG_ACTION: respond_to_update(true); break;
+    case DIALOG_BACK: respond_to_update(false); break;
+    case DIALOG_EXTRA: open_update_details(); break;
+    default: break;
+    }
 }

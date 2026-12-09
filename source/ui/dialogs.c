@@ -9,6 +9,7 @@
 #include "storage.h"
 #include "updater.h"
 #include "app/transfer_state.h"
+#include "ui/dialog.h"
 #include "ui/draw.h"
 #include "ui/hints.h"
 
@@ -38,25 +39,34 @@ static void draw_update_details(const char *version) {
     draw_control_hints(app.small, "B  Назад", 832, 576, 250, blue, true);
 }
 
-void draw_update_dialog(void) {
-    char line[112];
+const Dialog *update_offer_dialog(void) {
+    static char line[112];
+    static Dialog dialog;
     const UpdateBuild *build = &app.update_check.build;
     if (build->version[0])
         snprintf(line, sizeof(line), tr("Версія %s"), build->version);
     else
         snprintf(line, sizeof(line), "Доступне оновлення");
+    dialog = (Dialog){
+        .kind = DIALOG_ORDINARY, .title = "Доступне оновлення NXLoad",
+        .lines = {line, "Оновлення встановиться автоматично після завершення черги.", app.update_target},
+        .back = "Пізніше", .action = "Встановити", .extra = "Деталі",
+    };
+    return &dialog;
+}
+
+void draw_update_dialog(void) {
     if (app.update_details_open) {
+        const UpdateBuild *build = &app.update_check.build;
+        char line[112];
+        if (build->version[0])
+            snprintf(line, sizeof(line), tr("Версія %s"), build->version);
+        else
+            snprintf(line, sizeof(line), "Доступне оновлення");
         draw_update_details(line);
         return;
     }
-    rect(190, 200, 900, 305, selected);
-    text(app.large, "Доступне оновлення NXLoad", 224, 230, 828, white);
-    text(app.normal, line, 224, 298, 828, gray);
-    text(app.small, "Оновлення встановиться автоматично після завершення черги.", 224, 343, 828, gray);
-    text(app.small, app.update_target, 224, 374, 828, gray);
-    draw_control_hints(app.normal, "A  Встановити", 224, 426, 262, blue, false);
-    draw_control_hints(app.normal, "X  Деталі", 500, 426, 277, blue, false);
-    draw_control_hints(app.normal, "B  Пізніше", 793, 426, 255, gray, false);
+    dialog_draw(update_offer_dialog());
 }
 
 static void draw_update_spinner(int x, int y) {
@@ -112,29 +122,79 @@ void draw_update_progress(void) {
     text(app.small, line, 224, 405, 828, gray);
 }
 
+/* Ukrainian has three plural forms: 1 (21, 31...), 2-4 (22-24...), the rest. */
+static const char *queue_line(size_t count) {
+    if (count % 10 == 1 && count % 100 != 11)
+        return "У черзі %zu завантаження. Воно стане на паузу. Продовжити можна після наступного запуску.";
+    if (count % 10 >= 2 && count % 10 <= 4 && (count % 100 < 12 || count % 100 > 14))
+        return "У черзі %zu завантаження. Вони стануть на паузу. Продовжити можна після наступного запуску.";
+    return "У черзі %zu завантажень. Вони стануть на паузу. Продовжити можна після наступного запуску.";
+}
+
+const Dialog *exit_dialog(void) {
+    static char queued[192];
+    static Dialog dialog;
+    dialog = (Dialog){.kind = DIALOG_RISKY, .title = "Вийти з NXLoad?", .back = "Ні", .action = "Вийти"};
+    size_t line = 0;
+    if (app.download_busy && transfer_stage() != 0) {
+        dialog.lines[line++] = app.confirm_exit_installing ?
+            "Встановлення буде перервано." : "Розпакування буде перервано.";
+        dialog.lines[line++] = "Незавершену операцію не можна буде продовжити з цього місця.";
+    }
+    if (app.queue_count) {
+        snprintf(queued, sizeof(queued), tr(queue_line(app.queue_count)), app.queue_count);
+        dialog.lines[line++] = queued;
+    }
+    return &dialog;
+}
+
 void draw_exit_confirmation(void) {
-    rect(190, 200, 900, 305, selected);
-    text(app.large, tr("Вийти з NXLoad?"), 224, 230, 828, white);
-    text(app.normal, tr(app.confirm_exit_installing ?
-         "Встановлення буде перервано." : "Розпакування буде перервано."),
-         224, 299, 828, white);
-    text(app.small, tr("Незавершену операцію не можна буде продовжити з цього місця."),
-         224, 355, 828, gray);
-    draw_control_hints(app.normal, "A  Вийти", 224, 425, 396, blue, false);
-    draw_control_hints(app.normal, "B  Скасувати", 656, 425, 390, gray, false);
+    dialog_draw(exit_dialog());
+}
+
+const Dialog *installer_dialog(void) {
+    static char guide[148];
+    static Dialog dialog;
+    bool busy = app.download_busy || app.queue_count;
+    snprintf(guide, sizeof(guide), "%s%s", tr("У DBI відкрий Browse SD Card → "), NXLOAD_DOWNLOAD_RELATIVE);
+    dialog = (Dialog){
+        .kind = DIALOG_RISKY, .title = "Відкрити встановлювач DBI?",
+        .lines = {app.installer_file,
+                  "NXLoad закриється, і відкриється DBI. Після DBI ви опинитеся на HOME, а не в NXLoad.",
+                  busy ? "DBI можна відкрити після завершення черги" :
+                  app.installer_error ? app.installer_error : guide},
+        .back = "Ні", .action = "Відкрити DBI", .disabled = busy,
+    };
+    if (app.installer_reason[0]) {
+        dialog.lines[3] = dialog.lines[2];
+        dialog.lines[2] = dialog.lines[1];
+        dialog.lines[1] = app.installer_reason;
+    }
+    return &dialog;
 }
 
 void draw_installer_dialog(void) {
-    bool busy = app.download_busy || app.queue_count;
-    rect(190, 200, 900, 305, selected);
-    text(app.large, "Відкрити встановлювач DBI?", 224, 230, 828, white);
-    text(app.normal, app.installer_file, 224, 298, 828, white);
-    text(app.small, app.installer_reason, 224, 336, 828, gray);
-    char guide[148];
-    snprintf(guide, sizeof(guide), "%s%s", tr("У DBI відкрий Browse SD Card → "), NXLOAD_DOWNLOAD_RELATIVE);
-    const char *hint = busy ? "DBI можна відкрити після завершення черги" :
-                       app.installer_error ? app.installer_error : guide;
-    text(app.small, hint, 224, app.installer_reason[0] ? 377 : 355, 828, gray);
-    draw_control_hints(app.normal, "A  Відкрити DBI", 224, 425, 396, busy ? gray : blue, false);
-    draw_control_hints(app.normal, "B  Назад", 656, 425, 390, gray, false);
+    dialog_draw(installer_dialog());
+}
+
+const Dialog *choose_download_dialog(void) {
+    static Dialog dialog;
+    bool unpack = app.draft_transfer.unpack;
+    dialog = (Dialog){
+        .kind = DIALOG_ORDINARY, .title = "Дія з файлом", .lines = {app.draft_transfer.name},
+        .rows = {unpack ? "Розпакувати" : "Завантажити",
+                 unpack ? "Розпакувати й встановити" : "Завантажити й встановити"},
+        .row_count = 2, .row = &app.download_choice, .back = "Назад", .action = "Обрати",
+    };
+    return &dialog;
+}
+
+const Dialog *delete_file_dialog(void) {
+    static Dialog dialog;
+    dialog = (Dialog){
+        .kind = DIALOG_MICROSD, .title = "Видалити файл?",
+        .lines = {app.delete_file, "Файл зникне з microSD."},
+        .back = "Ні", .action = "Видалити · утримуй A",
+    };
+    return &dialog;
 }

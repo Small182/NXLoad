@@ -261,7 +261,7 @@ static const struct {
     {"Порт не встановлено: архів двічі пише той самий файл. Нічого не змінено.", "Port not installed: the archive writes the same file twice. Nothing was changed."},
     {"Порт не встановлено: архів пише в заборонене місце. Нічого не змінено.", "Port not installed: the archive writes to a protected place. Nothing was changed."},
     {"Порт не встановлено: на місці папки порту є файл або посилання. Нічого не змінено.", "Port not installed: a file or link stands where a port folder should be. Nothing was changed."},
-    {"Порт не встановлено: файл уже є і не належить цьому порту. Нічого не змінено.", "Port not installed: a file already exists and does not belong to this port. Nothing was changed."},
+    {"Порт не встановлено: ці файли належать іншому порту або записані не NXLoad. Перемістіть або видаліть їх і спробуйте знову. Нічого не змінено.", "Port not installed: these files belong to another port or were not written by NXLoad. Move or delete them and try again. Nothing was changed."},
     {"Порти", "Ports"},
     {"Порядок     ‹  %s  ›", "Sort     ‹  %s  ›"},
     {"Потрібне підписане посилання ROMsHQ /d/", "A signed ROMsHQ /d/ link is required"},

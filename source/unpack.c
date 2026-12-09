@@ -27,7 +27,8 @@
 // What publication does with a port asset; decided by check_port_assets().
 typedef enum {
     PORT_WRITE,   // the destination is absent
-    PORT_ADOPT,   // the destination already holds the staged bytes
+    PORT_SAME,    // the destination already holds the staged bytes, recorded for this owner
+    PORT_LEAVE,   // the destination already holds the staged bytes, not ours: not recorded
     PORT_REPLACE, // the destination is ours and unchanged since we wrote it
     PORT_KEEP,    // the destination is ours but the user changed it
 } PortAction;
@@ -260,7 +261,7 @@ static const char *publish_port_asset(ExtractedFile *output, FichierJob *job, un
         if (output->action == PORT_WRITE) return PORT_FILES_MOVED;
         if (same_output(output, buffer, &job->cancelled)) return NULL;
         if (atomic_load(&job->cancelled)) return "Розпакування скасовано";
-        if (output->action == PORT_ADOPT) return PORT_FILES_MOVED;
+        if (output->action == PORT_SAME || output->action == PORT_LEAVE) return PORT_FILES_MOVED;
         const PortLedgerEntry *record = port_ledger_find(ledger, output->key);
         bool io_error = false;
         if (!record || !owned_unchanged(output, record, buffer, &job->cancelled, &io_error)) {
@@ -375,6 +376,11 @@ static const char *check_port_assets(FichierJob *job, PortAssets *assets, const 
                                     "Нічого не змінено.", output);
     }
 
+    // Decide each file (the table in ARCHITECTURE.md); the files this owner
+    // may not replace are all named in one refusal.
+    const char *owner = job->port_owner ? job->port_owner : "";
+    char refused[sizeof(job->tls_detail)] = "";
+    size_t refused_count = 0;
     for (size_t i = 0; i < assets->count; ++i) {
         ExtractedFile *output = &assets->files[i];
         struct stat existing;
@@ -386,15 +392,23 @@ static const char *check_port_assets(FichierJob *job, PortAssets *assets, const 
             output->action = PORT_WRITE;
             continue;
         }
+        const PortLedgerEntry *record = S_ISREG(existing.st_mode) ? port_ledger_find(ledger, output->key) : NULL;
+        bool may_replace = port_may_replace(record, owner);
         if (S_ISREG(existing.st_mode) && same_output(output, buffer, &job->cancelled)) {
-            output->action = PORT_ADOPT;
+            // An identical file is never claimed: recorded only if already ours.
+            output->action = may_replace ? PORT_SAME : PORT_LEAVE;
             continue;
         }
         if (atomic_load(&job->cancelled)) return "Розпакування скасовано";
-        const PortLedgerEntry *record = S_ISREG(existing.st_mode) ? port_ledger_find(ledger, output->key) : NULL;
-        if (!record)
-            return refuse_port(job, "Порт не встановлено: файл уже є і не належить цьому порту. "
-                                    "Нічого не змінено.", output);
+        if (!may_replace) {
+            log_info("port file not ours: %s", output->key);
+            size_t used = strlen(refused);
+            if (used + 3 < sizeof(refused))
+                snprintf(refused + used, sizeof(refused) - used, "%s%s", refused_count ? ", " : "",
+                         output->destination);
+            ++refused_count;
+            continue;
+        }
         bool io_error = false;
         output->action = owned_unchanged(output, record, buffer, &job->cancelled, &io_error) ?
             PORT_REPLACE : PORT_KEEP;
@@ -404,18 +418,27 @@ static const char *check_port_assets(FichierJob *job, PortAssets *assets, const 
             return "Не вдалося зберегти попередній файл порту";
         }
     }
+    if (refused_count) {
+        char label[32];
+        snprintf(label, sizeof(label), refused_count > 1 ? "SWITCH x%zu" : "SWITCH", refused_count);
+        entry_detail(job, label, refused);
+        log_info("port archive refused: %zu files of another port or not written by NXLoad", refused_count);
+        return "Порт не встановлено: ці файли належать іншому порту або записані не NXLoad. "
+               "Перемістіть або видаліть їх і спробуйте знову. Нічого не змінено.";
+    }
     return NULL;
 }
 
 // After a successful publication: what the archive now owns. A failure only
 // logs: the files are in place, a later update may be refused once.
-static size_t record_port_assets(const PortAssets *assets, PortLedger *ledger) {
+static size_t record_port_assets(const PortAssets *assets, PortLedger *ledger, const char *owner) {
     size_t kept = 0;
     bool ok = true;
     for (size_t i = 0; i < assets->count; ++i) {
         const ExtractedFile *output = &assets->files[i];
         if (output->action == PORT_KEEP) ++kept;
-        else ok = port_ledger_set(ledger, output->key, output->size, output->hash) && ok;
+        else if (output->action != PORT_LEAVE)
+            ok = port_ledger_set(ledger, output->key, output->size, output->hash, owner) && ok;
     }
     if (!ok || !port_ledger_save(ledger))
         log_error("port ledger not saved: %zu entries", ledger->count);
@@ -728,7 +751,7 @@ const char *unpack_archive(FichierJob *job, const char *path, const char *direct
         if (error) entry_detail(job, "SWITCH", output->destination);
     }
     if (atomic_load(&job->cancelled)) error = "Розпакування скасовано";
-    if (!error && assets.count) kept = record_port_assets(&assets, &ledger);
+    if (!error && assets.count) kept = record_port_assets(&assets, &ledger, job->port_owner);
 
 done:
     if (reader) {

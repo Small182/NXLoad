@@ -41,27 +41,6 @@ const enum layer input_layers[] = {
     LAYER_DELETE_FILE, LAYER_SETTINGS, LAYER_FILTERS,
 };
 
-/* touch_tap(), main.c:312-370; the top bar (384) comes after settings. */
-const enum layer touch_tap_layers[] = {
-    LAYER_CONFIRM_EXIT, LAYER_CONFIRM_INSTALL, LAYER_TRAILER, LAYER_FULLSCREEN_SHOT,
-    LAYER_UPDATE_DIALOG, LAYER_DELETE_FILE, LAYER_CHOOSE_DOWNLOAD, LAYER_FILTERS,
-    LAYER_SETTINGS,
-};
-
-/* touch_swipe(), main.c:295-303; the first seven drop the swipe (295-296),
- * then the 42 px check (297), then the trailer and the full-screen shot. */
-const enum layer touch_swipe_layers[] = {
-    LAYER_CONFIRM_EXIT, LAYER_UPDATE_DIALOG, LAYER_FILTERS, LAYER_DELETE_FILE,
-    LAYER_CONFIRM_INSTALL, LAYER_CHOOSE_DOWNLOAD, LAYER_SETTINGS, LAYER_TRAILER,
-    LAYER_FULLSCREEN_SHOT,
-};
-
-/* drag_area(), main.c:471-477. */
-const enum layer drag_area_layers[] = {
-    LAYER_CONFIRM_EXIT, LAYER_FULLSCREEN_SHOT, LAYER_UPDATE_DIALOG, LAYER_FILTERS,
-    LAYER_DELETE_FILE, LAYER_CONFIRM_INSTALL, LAYER_CHOOSE_DOWNLOAD, LAYER_SETTINGS,
-};
-
 /* draw(), main.c:642-673: the update progress, the trailer, the dimmed
  * screen, the full-screen shot, settings, else the screen. */
 const enum layer draw_base_layers[] = {

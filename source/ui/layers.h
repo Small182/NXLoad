@@ -5,7 +5,7 @@
 #include <stddef.h>
 
 /* Which modal layer is on top. Each layer has one predicate, layer_open();
- * each place in main.c that decides who gets a frame, a button or a touch
+ * each place in main.c that decides who gets a frame or a button
  * has its own order of layers below, and top_layer() picks the first open
  * one. The orders differ from site to site today (see layers.c); they are
  * kept as they were, side by side. */
@@ -33,9 +33,6 @@ enum layer top_layer(const enum layer *order, size_t count);
 
 /* One order per decision; the sizes are checked against the definitions. */
 extern const enum layer input_layers[11];          /* input() */
-extern const enum layer touch_tap_layers[9];       /* touch_tap() */
-extern const enum layer touch_swipe_layers[9];     /* touch_swipe() */
-extern const enum layer drag_area_layers[8];       /* drag_area() */
 extern const enum layer draw_base_layers[5];       /* draw(): what is drawn beneath */
 extern const enum layer draw_settings_layers[2];   /* draw(): the dialog over settings */
 extern const enum layer draw_panel_layers[3];      /* draw(): the dialog over a screen */

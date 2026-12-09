@@ -51,6 +51,7 @@
 #include "app/saved.h"
 #include "app/update_flow.h"
 #include "app/jobs.h"
+#include "ui/frame.h"
 #include "ui/screen_library.h"
 #include "ui/screen_settings.h"
 #include "ui/screen_game.h"
@@ -70,22 +71,6 @@ size_t move(size_t current, size_t count, u64 buttons) {
     return current;
 }
 
-/* Only interactive + can request confirmation. The system can forcibly
- * terminate a homebrew app without allowing it to show a dialog. */
-static void request_exit(void) {
-    if (app.download_busy && !app.active_transfer.app_update && transfer_stage() != 0) {
-        app.confirm_exit = true;
-        app.confirm_exit_installing = transfer_stage() == 2;
-        if (app.dimmed) wake_download_screen();
-        return;
-    }
-    if (network_download_active() && !app.active_transfer.app_update) {
-        atomic_store(&app.download.pause_requested, true);
-        atomic_store(&app.download.cancelled, true);
-    }
-    app.close = true;
-}
-
 int clamp_file_scroll(int offset, size_t count) {
     int maximum = (int)count * FILE_STEP - (FILE_LIST_BOTTOM - FILE_LIST_Y);
     return SDL_clamp(offset, 0, SDL_max(0, maximum));
@@ -103,8 +88,6 @@ int tab_left(size_t tab) {
     for (size_t i = 0; i < tab; ++i) left += tab_widths[i] + 12;
     return left;
 }
-
-static void input(u64 buttons);
 
 void open_downloads(void) {
     if (app.screen == DOWNLOADS) return;
@@ -136,170 +119,6 @@ bool navigate_header(u64 buttons) {
     return true;
 }
 
-static void input(u64 buttons) {
-    if (!buttons) return;
-    enum layer top = top_layer(input_layers, LAYERS_OF(input_layers));
-    if (top == LAYER_UPDATING) return;
-    if (top == LAYER_CONFIRM_EXIT) { input_confirm_exit(buttons); return; }
-    if (buttons & HidNpadButton_Plus) {
-        request_exit();
-        return;
-    }
-    switch (top) {
-    case LAYER_DIMMED: input_dimmed(buttons); return;
-    case LAYER_CONFIRM_INSTALL: input_confirm_install(buttons); return;
-    case LAYER_UPDATE_DIALOG: input_update_dialog(buttons); return;
-    case LAYER_TRAILER: input_trailer(buttons); return;
-    case LAYER_FULLSCREEN_SHOT: input_fullscreen_shot(buttons); return;
-    case LAYER_CHOOSE_DOWNLOAD: input_download_choice(buttons); return;
-    case LAYER_DELETE_FILE: input_delete_file(buttons); return;
-    case LAYER_SETTINGS: input_settings(buttons); return;
-    case LAYER_FILTERS: input_filters(buttons); return;
-    default: break;
-    }
-    /* The screen: the filters are closed here, so "-" is the screen's. */
-    if (buttons & HidNpadButton_Minus) {
-        if (app.screen == DOWNLOADS) darken_download_screen();
-        else toggle_settings();
-        return;
-    }
-    if (app.screen == DOWNLOADS) { input_downloads(buttons); return; }
-    if (app.screen == GAME) { input_game(buttons); return; }
-    input_library(buttons);
-}
-
-
-/* Every state change made for a frame happens here, before anything is drawn.
- * The branches mirror draw() below, so a change happens only on the frames
- * whose drawing used to make it; the draw code in ui/ only reads state. */
-static void prepare_frame(void) {
-    if (update_in_progress()) return;
-    if (app.trailer_open) {
-        app.trailer_state = trailer_update(app.renderer);
-        return;
-    }
-    if (app.dimmed) return;
-    if (app.fullscreen_shot) {
-        touch_screenshot();
-        return;
-    }
-    if (app.settings_open) return;
-    if (app.screen == LIBRARY) {
-        touch_library_covers();
-    } else if (app.screen == GAME) {
-        touch_game_cover();
-        if (app.game_tab == GAME_OVERVIEW) {
-        } else if (app.game_tab == GAME_MEDIA) {
-            touch_screenshot();
-        } else {
-            FileRow rows[CATALOG_SOURCE_COUNT * (CATALOG_FILE_COUNT + 2)];
-            size_t count = file_rows(rows);
-            if (count) app.file_scroll = clamp_file_scroll(app.file_scroll, count);
-        }
-    }
-}
-
-static void draw(void) {
-    prepare_frame();
-    enum layer base = top_layer(draw_base_layers, LAYERS_OF(draw_base_layers));
-    if (base == LAYER_UPDATING) {
-        draw_update_progress();
-        SDL_RenderPresent(app.renderer);
-        return;
-    }
-    if (base == LAYER_TRAILER) {
-        draw_trailer();
-        if (layer_open(LAYER_CONFIRM_INSTALL)) draw_installer_dialog();
-        if (layer_open(LAYER_CONFIRM_EXIT)) draw_exit_confirmation();
-        SDL_RenderPresent(app.renderer);
-        return;
-    }
-    if (base == LAYER_DIMMED) {
-        SDL_SetRenderDrawColor(app.renderer, 0, 0, 0, 255);
-        SDL_RenderClear(app.renderer);
-        if (layer_open(LAYER_CONFIRM_EXIT)) draw_exit_confirmation();
-        SDL_RenderPresent(app.renderer);
-        return;
-    }
-    if (base == LAYER_FULLSCREEN_SHOT) {
-        rect(0, 0, 1280, 720, (SDL_Color){0, 0, 0, 255});
-        draw_game_screenshots();
-        if (layer_open(LAYER_CONFIRM_INSTALL)) draw_installer_dialog();
-        if (layer_open(LAYER_CONFIRM_EXIT)) draw_exit_confirmation();
-        SDL_RenderPresent(app.renderer);
-        return;
-    }
-    rect(0, 0, 1280, 720, background);
-    text(app.large, "NXLoad", 40, 24, 320, white);
-    text(app.small, NXLOAD_VERSION, 206, 44, 120, gray);
-    draw_header();
-    /* The four layers above have returned; this is the old settings check,
-     * in place, so no check moves across a draw call. */
-    if (layer_open(LAYER_SETTINGS)) {
-        draw_settings();
-        enum layer over = top_layer(draw_settings_layers, LAYERS_OF(draw_settings_layers));
-        if (over == LAYER_CONFIRM_INSTALL) draw_installer_dialog();
-        else if (over == LAYER_UPDATE_DIALOG) draw_update_dialog();
-        if (layer_open(LAYER_CONFIRM_EXIT)) draw_exit_confirmation();
-        SDL_RenderPresent(app.renderer);
-        return;
-    }
-    if (app.screen == LIBRARY) draw_library();
-    else if (app.screen == GAME) draw_game();
-    else draw_downloads();
-    if (app.screen == LIBRARY) {
-        draw_help_footer(app.query[0] ?
-             "A  Відкрити    B  Скинути пошук    X  Пошук    Y  Вибране    L / R  Розділи    ZL  Сортування    −  Налаштування" :
-             "A  Відкрити    B  На початок    X  Пошук    Y  Вибране    L / R  Розділи    ZL  Сортування    −  Налаштування");
-    } else if (app.screen == GAME) {
-        draw_help_footer("← / →  Вкладки    Y  Вибране    B  Назад    ↑  Верхнє меню    −  Налаштування");
-    } else {
-        const char *navigation = app.queue_focus || !app.saved_count ?
-            app.download_paused ? "← / →  Списки    A  Продовжити" :
-            network_download_active() ? "← / →  Списки    A  Пауза" :
-            "← / →  Списки    A  Обрати" :
-            "← / →  Списки    A  Встановити / розпакувати";
-        const char *edit = app.queue_focus ? "X  Прибрати з черги" : "X  Видалити файл";
-        const char *extra = (app.download_busy || app.download_paused) ?
-            "Y  Скасувати" : (!app.queue_focus && app.saved_count && !app.queue_count) ?
-            "ZL  Відкрити DBI" : "";
-        char legend[768];
-        snprintf(legend, sizeof(legend), "%s    %s%s%s    %s    %s",
-                 tr(navigation), tr(edit), *extra ? "    " : "",
-                 *extra ? tr(extra) : "", tr("B  Назад"), tr("−  Вимкнути екран"));
-        draw_help_footer(legend);
-    }
-    if (layer_open(LAYER_FILTERS)) draw_filters();
-    if (layer_open(LAYER_UPDATE_DIALOG)) draw_update_dialog();
-    enum layer dialog = top_layer(draw_panel_layers, LAYERS_OF(draw_panel_layers));
-    if (dialog == LAYER_CONFIRM_INSTALL) {
-        draw_installer_dialog();
-    } else if (dialog == LAYER_CHOOSE_DOWNLOAD) {
-        rect(190, 200, 900, 305, panel);
-        text(app.large, "Дія з файлом", 224, 230, 828, white);
-        text(app.small, app.draft_transfer.name, 224, 284, 828, gray);
-        row(0, app.download_choice, 225, 324, 828, app.draft_transfer.unpack ? "Розпакувати" : "Завантажити");
-        row(1, app.download_choice, 225, 384, 828, app.draft_transfer.unpack ? "Розпакувати й встановити" : "Завантажити й встановити");
-        draw_control_hints(app.small, "A  Обрати     B  Назад", 224, 451, 828, gray, false);
-    } else if (dialog == LAYER_DELETE_FILE) {
-        rect(190, 200, 900, 305, selected);
-        text(app.large, "Видалити файл?", 224, 230, 828, white);
-        text(app.normal, app.delete_file, 224, 298, 828, white);
-        draw_control_hints(app.normal, "A  Видалити", 224, 425, 396, blue, false);
-        draw_control_hints(app.normal, "B  Скасувати", 656, 425, 390, gray, false);
-    }
-    if (layer_open(LAYER_CONFIRM_EXIT)) draw_exit_confirmation();
-    SDL_RenderPresent(app.renderer);
-}
-
-void wait_for_thread(Thread *thread) {
-    if (app.close && app.update_ready) {
-        while (waitSingle(waiterForThread(thread), UPDATE_SPINNER_FRAME_MS * UINT64_C(1000000)) ==
-               KERNELRESULT(TimedOut))
-            draw();
-    }
-    threadWaitForExit(thread);
-}
 
 static void apply_update_worker(void *arg) {
     bool *installed = arg;

@@ -231,11 +231,6 @@ static void finish_jobs(void) {
     continue_queue();
 }
 
-static bool update_dialog_visible(void) {
-    return app.update_offered && !app.fullscreen_shot && !app.trailer_open && !app.choose_download &&
-           !app.confirm_install && !app.delete_file[0] && !app.filters_open;
-}
-
 static void pump_daily_checks(uint64_t ticks) {
     if (ticks < app.background_check_at) return;
     app.background_check_at = ticks + 60000;
@@ -650,30 +645,31 @@ static void prepare_frame(void) {
 
 static void draw(void) {
     prepare_frame();
-    if (update_in_progress()) {
+    enum layer base = top_layer(draw_base_layers, LAYERS_OF(draw_base_layers));
+    if (base == LAYER_UPDATING) {
         draw_update_progress();
         SDL_RenderPresent(app.renderer);
         return;
     }
-    if (app.trailer_open) {
+    if (base == LAYER_TRAILER) {
         draw_trailer();
-        if (app.confirm_install) draw_installer_dialog();
-        if (app.confirm_exit) draw_exit_confirmation();
+        if (layer_open(LAYER_CONFIRM_INSTALL)) draw_installer_dialog();
+        if (layer_open(LAYER_CONFIRM_EXIT)) draw_exit_confirmation();
         SDL_RenderPresent(app.renderer);
         return;
     }
-    if (app.dimmed) {
+    if (base == LAYER_DIMMED) {
         SDL_SetRenderDrawColor(app.renderer, 0, 0, 0, 255);
         SDL_RenderClear(app.renderer);
-        if (app.confirm_exit) draw_exit_confirmation();
+        if (layer_open(LAYER_CONFIRM_EXIT)) draw_exit_confirmation();
         SDL_RenderPresent(app.renderer);
         return;
     }
-    if (app.fullscreen_shot) {
+    if (base == LAYER_FULLSCREEN_SHOT) {
         rect(0, 0, 1280, 720, (SDL_Color){0, 0, 0, 255});
         draw_game_screenshots();
-        if (app.confirm_install) draw_installer_dialog();
-        if (app.confirm_exit) draw_exit_confirmation();
+        if (layer_open(LAYER_CONFIRM_INSTALL)) draw_installer_dialog();
+        if (layer_open(LAYER_CONFIRM_EXIT)) draw_exit_confirmation();
         SDL_RenderPresent(app.renderer);
         return;
     }
@@ -681,11 +677,13 @@ static void draw(void) {
     text(app.large, "NXLoad", 40, 24, 320, white);
     text(app.small, NXLOAD_VERSION, 206, 44, 120, gray);
     draw_header();
-    if (app.settings_open) {
+    /* Asked again after the header, so no check moves across a draw call. */
+    if (top_layer(draw_base_layers, LAYERS_OF(draw_base_layers)) == LAYER_SETTINGS) {
         draw_settings();
-        if (app.confirm_install) draw_installer_dialog();
-        else if (update_dialog_visible()) draw_update_dialog();
-        if (app.confirm_exit) draw_exit_confirmation();
+        enum layer over = top_layer(draw_settings_layers, LAYERS_OF(draw_settings_layers));
+        if (over == LAYER_CONFIRM_INSTALL) draw_installer_dialog();
+        else if (over == LAYER_UPDATE_DIALOG) draw_update_dialog();
+        if (layer_open(LAYER_CONFIRM_EXIT)) draw_exit_confirmation();
         SDL_RenderPresent(app.renderer);
         return;
     }
@@ -714,25 +712,26 @@ static void draw(void) {
                  *extra ? tr(extra) : "", tr("B  Назад"), tr("−  Вимкнути екран"));
         draw_help_footer(legend);
     }
-    if (app.filters_open) draw_filters();
-    if (update_dialog_visible()) draw_update_dialog();
-    if (app.confirm_install) {
+    if (layer_open(LAYER_FILTERS)) draw_filters();
+    if (layer_open(LAYER_UPDATE_DIALOG)) draw_update_dialog();
+    enum layer dialog = top_layer(draw_panel_layers, LAYERS_OF(draw_panel_layers));
+    if (dialog == LAYER_CONFIRM_INSTALL) {
         draw_installer_dialog();
-    } else if (app.choose_download) {
+    } else if (dialog == LAYER_CHOOSE_DOWNLOAD) {
         rect(190, 200, 900, 305, panel);
         text(app.large, "Дія з файлом", 224, 230, 828, white);
         text(app.small, app.draft_transfer.name, 224, 284, 828, gray);
         row(0, app.download_choice, 225, 324, 828, app.draft_transfer.unpack ? "Розпакувати" : "Завантажити");
         row(1, app.download_choice, 225, 384, 828, app.draft_transfer.unpack ? "Розпакувати й встановити" : "Завантажити й встановити");
         draw_control_hints(app.small, "A  Обрати     B  Назад", 224, 451, 828, gray, false);
-    } else if (app.delete_file[0]) {
+    } else if (dialog == LAYER_DELETE_FILE) {
         rect(190, 200, 900, 305, selected);
         text(app.large, "Видалити файл?", 224, 230, 828, white);
         text(app.normal, app.delete_file, 224, 298, 828, white);
         draw_control_hints(app.normal, "A  Видалити", 224, 425, 396, blue, false);
         draw_control_hints(app.normal, "B  Скасувати", 656, 425, 390, gray, false);
     }
-    if (app.confirm_exit) draw_exit_confirmation();
+    if (layer_open(LAYER_CONFIRM_EXIT)) draw_exit_confirmation();
     SDL_RenderPresent(app.renderer);
 }
 

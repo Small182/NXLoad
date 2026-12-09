@@ -851,234 +851,212 @@ static bool poll_touch(bool controller_input) {
     return false;
 }
 
-static void input(u64 buttons) {
-    if (!buttons || update_in_progress()) return;
-    if (app.confirm_exit) {
-        if (buttons & HidNpadButton_A) {
-            app.confirm_exit = false;
-            app.close = true;
-        } else if (buttons & (HidNpadButton_B | HidNpadButton_Plus)) {
-            app.confirm_exit = false;
-        }
-        return;
+static void input_confirm_exit(u64 buttons) {
+    if (buttons & HidNpadButton_A) {
+        app.confirm_exit = false;
+        app.close = true;
+    } else if (buttons & (HidNpadButton_B | HidNpadButton_Plus)) {
+        app.confirm_exit = false;
     }
-    if (buttons & HidNpadButton_Plus) {
-        request_exit();
-        return;
+}
+static void input_dimmed(u64 buttons) {
+    if (buttons & HidNpadButton_Minus) wake_download_screen();
+}
+static void input_confirm_install(u64 buttons) {
+    if (buttons & HidNpadButton_B) app.confirm_install = false;
+    else if (buttons & HidNpadButton_A) open_installer();
+}
+static void input_update_dialog(u64 buttons) {
+    if (app.update_details_open) {
+        if (buttons & (HidNpadButton_B | HidNpadButton_X)) app.update_details_open = false;
+        else if (buttons & up_buttons) scroll_update_details(-1);
+        else if (buttons & down_buttons) scroll_update_details(1);
+    } else if (buttons & HidNpadButton_A) respond_to_update(true);
+    else if (buttons & HidNpadButton_B) respond_to_update(false);
+    else if (buttons & HidNpadButton_X) open_update_details();
+}
+static void input_trailer(u64 buttons) {
+    app.trailer_controls_until = SDL_GetTicks64() + 3000;
+    if (buttons & HidNpadButton_B) close_trailer();
+    else if (buttons & HidNpadButton_L) step_trailer(false);
+    else if (buttons & HidNpadButton_R) step_trailer(true);
+    else if (buttons & (left_buttons | right_buttons)) trailer_seek((buttons & right_buttons) != 0);
+    else if (buttons & HidNpadButton_A) toggle_trailer();
+}
+static void input_fullscreen_shot(u64 buttons) {
+    if (buttons & HidNpadButton_B) app.fullscreen_shot = false;
+    else if (buttons & (left_buttons | HidNpadButton_L)) step_screenshot(false);
+    else if (buttons & (right_buttons | HidNpadButton_R)) step_screenshot(true);
+}
+static void input_download_choice(u64 buttons) {
+    app.download_choice = move(app.download_choice, 2, buttons);
+    if (buttons & HidNpadButton_B) app.choose_download = false;
+    else if (buttons & HidNpadButton_A) {
+        app.choose_download = false;
+        app.draft_transfer.install_after_download = app.download_choice == 1;
+        strcpy(app.notice, enqueue_transfer(&app.draft_transfer));
     }
-    if (app.dimmed) {
-        if (buttons & HidNpadButton_Minus) wake_download_screen();
-        return;
+}
+static void input_delete_file(u64 buttons) {
+    if (buttons & HidNpadButton_A) delete_saved_file();
+    if (buttons & HidNpadButton_B) app.delete_file[0] = 0;
+}
+static void input_settings(u64 buttons) {
+    if (buttons & (HidNpadButton_B | HidNpadButton_Minus)) toggle_settings();
+    else {
+        app.settings_row = move(app.settings_row, SETTINGS_ROWS, buttons);
+        if (buttons & (HidNpadButton_A | left_buttons | right_buttons))
+            change_setting(app.settings_row, (buttons & HidNpadButton_A) != 0);
     }
-    if (app.confirm_install) {
-        if (buttons & HidNpadButton_B) app.confirm_install = false;
-        else if (buttons & HidNpadButton_A) open_installer();
-        return;
-    }
-    if (update_dialog_visible()) {
-        if (app.update_details_open) {
-            if (buttons & (HidNpadButton_B | HidNpadButton_X)) app.update_details_open = false;
-            else if (buttons & up_buttons) scroll_update_details(-1);
-            else if (buttons & down_buttons) scroll_update_details(1);
-        } else if (buttons & HidNpadButton_A) respond_to_update(true);
-        else if (buttons & HidNpadButton_B) respond_to_update(false);
-        else if (buttons & HidNpadButton_X) open_update_details();
-        return;
-    }
-    if (app.trailer_open) {
-        app.trailer_controls_until = SDL_GetTicks64() + 3000;
-        if (buttons & HidNpadButton_B) close_trailer();
-        else if (buttons & HidNpadButton_L) step_trailer(false);
-        else if (buttons & HidNpadButton_R) step_trailer(true);
-        else if (buttons & (left_buttons | right_buttons)) trailer_seek((buttons & right_buttons) != 0);
-        else if (buttons & HidNpadButton_A) toggle_trailer();
-        return;
-    }
-    if (app.fullscreen_shot) {
-        if (buttons & HidNpadButton_B) app.fullscreen_shot = false;
-        else if (buttons & (left_buttons | HidNpadButton_L)) step_screenshot(false);
-        else if (buttons & (right_buttons | HidNpadButton_R)) step_screenshot(true);
-        return;
-    }
-    if (app.choose_download) {
-        app.download_choice = move(app.download_choice, 2, buttons);
-        if (buttons & HidNpadButton_B) app.choose_download = false;
-        else if (buttons & HidNpadButton_A) {
-            app.choose_download = false;
-            app.draft_transfer.install_after_download = app.download_choice == 1;
-            strcpy(app.notice, enqueue_transfer(&app.draft_transfer));
-        }
-        return;
-    }
-    if (app.delete_file[0]) {
-        if (buttons & HidNpadButton_A) delete_saved_file();
-        if (buttons & HidNpadButton_B) app.delete_file[0] = 0;
-        return;
-    }
-    if (app.settings_open) {
-        if (buttons & (HidNpadButton_B | HidNpadButton_Minus)) toggle_settings();
-        else {
-            app.settings_row = move(app.settings_row, SETTINGS_ROWS, buttons);
-            if (buttons & (HidNpadButton_A | left_buttons | right_buttons))
-                change_setting(app.settings_row, (buttons & HidNpadButton_A) != 0);
-        }
-        return;
-    }
-    if (!app.filters_open && (buttons & HidNpadButton_Minus)) {
-        if (app.screen == DOWNLOADS) darken_download_screen();
-        else toggle_settings();
-        return;
-    }
-    if (app.filters_open) {
-        app.filter_row = move(app.filter_row, 2, buttons);
-        if (buttons & (left_buttons | right_buttons)) {
-            bool next = (buttons & right_buttons) != 0;
-            if (!app.filter_row) {
-                app.draft_sort = (app.draft_sort + (next ? 1 : SORT_COUNT - 1)) % SORT_COUNT;
-                app.filter_sort_changed = true;
-            } else {
-                app.draft_genre = (app.draft_genre + (next ? 1 : GENRE_COUNT - 1)) % GENRE_COUNT;
-                if (!app.filter_sort_changed) app.draft_sort = app.genre_sort[app.draft_genre];
-            }
-        }
-        if (buttons & HidNpadButton_A) {
-            char keep[CATALOG_URL] = "";
-            if (app.game_count && app.genre == app.draft_genre)
-                strcpy(keep, game_at(app.game_index)->page);
-            app.sort = app.draft_sort;
-            if (app.draft_genre != app.genre) app.favorites_open = false;
-            app.genre = app.draft_genre;
-            app.genre_sort[app.genre] = app.sort;
-            rebuild_view(keep[0] ? keep : NULL);
-            app.filters_open = false;
-        } else if (buttons & (HidNpadButton_B | HidNpadButton_ZL)) {
-            app.filters_open = false;
-        }
-        return;
-    }
-    if (app.screen == DOWNLOADS) {
-        if (buttons & HidNpadButton_B) {
-            app.top_focus = TOP_NONE;
-            app.screen = app.previous;
-            return;
-        }
-        if ((buttons & HidNpadButton_A) && (app.queue_focus || !app.saved_count)) {
-            if (app.download_paused) {
-                start_active_transfer();
-                return;
-            }
-            if (network_download_active() && !app.active_transfer.app_update) {
-                atomic_store(&app.download.pause_requested, true);
-                atomic_store(&app.download.cancelled, true);
-                app.notice[0] = 0;
-                return;
-            }
-        }
-        if ((buttons & HidNpadButton_Y) && app.download_paused) {
-            fichier_discard_partial(app.active_transfer.url, app.active_transfer.id[0] ?
-                                    app.active_transfer.id : NULL);
-            app.download_paused = false;
-            app.download_finished = true;
-            app.download.result = "Download cancelled";
-            app.speed = 0;
-            save_download_queue();
-            return;
-        }
-        if ((buttons & HidNpadButton_Y) && app.download_busy) {
-            atomic_store(&app.download.pause_requested, false);
-            atomic_store(&app.download.cancelled, true);
-            return;
-        }
-        if (navigate_header(buttons)) return;
-        if (buttons & (left_buttons | HidNpadButton_L)) app.queue_focus = false;
-        if (buttons & (right_buttons | HidNpadButton_R)) app.queue_focus = true;
-        if ((buttons & up_buttons) && !(app.queue_focus ? app.queue_index : app.saved_index)) {
-            app.top_focus = app.queue_focus ? TOP_SETTINGS : TOP_SEARCH;
-            return;
-        }
-        if (app.queue_focus) app.queue_index = move(app.queue_index, app.queue_count, buttons);
-        else app.saved_index = move(app.saved_index, app.saved_count, buttons);
-        if ((buttons & HidNpadButton_ZL) && !app.queue_focus && app.saved_count &&
-            !app.download_busy && !app.queue_count) {
-            offer_installer(app.saved[app.saved_index].file, NULL);
-            return;
-        }
-        if (buttons & HidNpadButton_X) {
-            if (app.queue_focus && app.queue_count) {
-                remove_queued(app.queue_index);
-                save_download_queue();
-            }
-            else if (!app.queue_focus && app.saved_count)
-                strcpy(app.delete_file, app.saved[app.saved_index].file);
-            return;
-        }
-        if ((buttons & HidNpadButton_A) && !app.queue_focus && app.saved_count) {
-            const char *selected_file = app.saved[app.saved_index].file;
-            if (saved_archive(selected_file)) start_saved(selected_file, true);
-            else if (saved_installable(selected_file)) start_saved(selected_file, false);
-            else if (!app.download_busy && !app.queue_count) offer_installer(selected_file, NULL);
-            else strcpy(app.notice, "DBI можна відкрити після завершення черги");
-        }
-        return;
-    }
-    if (app.screen == GAME) {
-        if (buttons & HidNpadButton_B) {
-            app.top_focus = TOP_NONE;
-            if (app.game_tab == GAME_FILES) {
-                app.game_tab = GAME_OVERVIEW;
-                return;
-            }
-            for (unsigned source = 0; source < CATALOG_SOURCE_COUNT; ++source)
-                if (app.catalog_busy[source]) atomic_store(&app.pending[source].cancel, true);
-            if (app.gallery_busy) atomic_store(&app.gallery_job.cancel, true);
-            if (app.trailer_busy) atomic_store(&app.trailer_job.cancel, true);
-            if (app.size_job.busy) atomic_store(&app.size_job.cancel, true);
-            app.notice[0] = 0;
-            app.screen = LIBRARY;
-            return;
-        }
-        if (buttons & HidNpadButton_Y) {
-            if (set_favorite(app.favorite_key)) {
-                if (app.favorites_open) rebuild_view(app.active_game.page);
-                app.notice[0] = 0;
-            } else strcpy(app.notice, "Не вдалося зберегти «Вибране»");
-            return;
-        }
-        if (navigate_header(buttons)) return;
-        if (buttons & (left_buttons | right_buttons)) {
-            if ((buttons & left_buttons) && app.game_tab > GAME_OVERVIEW) --app.game_tab;
-            if ((buttons & right_buttons) && app.game_tab < GAME_FILES) ++app.game_tab;
-            return;
-        }
-        if ((buttons & up_buttons) &&
-            ((app.game_tab == GAME_OVERVIEW && !app.description_scroll) ||
-             app.game_tab == GAME_MEDIA ||
-             (app.game_tab == GAME_FILES && !app.file_scroll && app.file_index <= 1))) {
-            app.top_focus = TOP_DOWNLOADS;
-            return;
-        }
-        if (app.game_tab == GAME_FILES) {
-            move_file_selection(buttons);
-        } else if (app.game_tab == GAME_MEDIA) {
-            if (buttons & HidNpadButton_L) step_screenshot(false);
-            if (buttons & HidNpadButton_R) step_screenshot(true);
-            if ((buttons & HidNpadButton_X) && app.trailers.count) open_trailer(0);
-            if (buttons & HidNpadButton_A) {
-                if (app.gallery.count) app.fullscreen_shot = true;
-                else if (app.trailers.count) open_trailer(0);
-            }
+}
+static void input_filters(u64 buttons) {
+    app.filter_row = move(app.filter_row, 2, buttons);
+    if (buttons & (left_buttons | right_buttons)) {
+        bool next = (buttons & right_buttons) != 0;
+        if (!app.filter_row) {
+            app.draft_sort = (app.draft_sort + (next ? 1 : SORT_COUNT - 1)) % SORT_COUNT;
+            app.filter_sort_changed = true;
         } else {
-            if ((buttons & HidNpadButton_X) && app.metadata.original[0] &&
-                !(app.port_description[0] && use_romsns_page_media())) {
-                app.show_original = !app.show_original;
-                update_description();
-            }
-            if (buttons & up_buttons) scroll_description(-25);
-            if (buttons & down_buttons) scroll_description(25);
-            if (buttons & HidNpadButton_A) enter_game_files();
+            app.draft_genre = (app.draft_genre + (next ? 1 : GENRE_COUNT - 1)) % GENRE_COUNT;
+            if (!app.filter_sort_changed) app.draft_sort = app.genre_sort[app.draft_genre];
         }
+    }
+    if (buttons & HidNpadButton_A) {
+        char keep[CATALOG_URL] = "";
+        if (app.game_count && app.genre == app.draft_genre)
+            strcpy(keep, game_at(app.game_index)->page);
+        app.sort = app.draft_sort;
+        if (app.draft_genre != app.genre) app.favorites_open = false;
+        app.genre = app.draft_genre;
+        app.genre_sort[app.genre] = app.sort;
+        rebuild_view(keep[0] ? keep : NULL);
+        app.filters_open = false;
+    } else if (buttons & (HidNpadButton_B | HidNpadButton_ZL)) {
+        app.filters_open = false;
+    }
+}
+static void input_downloads(u64 buttons) {
+    if (buttons & HidNpadButton_B) {
+        app.top_focus = TOP_NONE;
+        app.screen = app.previous;
         return;
     }
+    if ((buttons & HidNpadButton_A) && (app.queue_focus || !app.saved_count)) {
+        if (app.download_paused) {
+            start_active_transfer();
+            return;
+        }
+        if (network_download_active() && !app.active_transfer.app_update) {
+            atomic_store(&app.download.pause_requested, true);
+            atomic_store(&app.download.cancelled, true);
+            app.notice[0] = 0;
+            return;
+        }
+    }
+    if ((buttons & HidNpadButton_Y) && app.download_paused) {
+        fichier_discard_partial(app.active_transfer.url, app.active_transfer.id[0] ?
+                                app.active_transfer.id : NULL);
+        app.download_paused = false;
+        app.download_finished = true;
+        app.download.result = "Download cancelled";
+        app.speed = 0;
+        save_download_queue();
+        return;
+    }
+    if ((buttons & HidNpadButton_Y) && app.download_busy) {
+        atomic_store(&app.download.pause_requested, false);
+        atomic_store(&app.download.cancelled, true);
+        return;
+    }
+    if (navigate_header(buttons)) return;
+    if (buttons & (left_buttons | HidNpadButton_L)) app.queue_focus = false;
+    if (buttons & (right_buttons | HidNpadButton_R)) app.queue_focus = true;
+    if ((buttons & up_buttons) && !(app.queue_focus ? app.queue_index : app.saved_index)) {
+        app.top_focus = app.queue_focus ? TOP_SETTINGS : TOP_SEARCH;
+        return;
+    }
+    if (app.queue_focus) app.queue_index = move(app.queue_index, app.queue_count, buttons);
+    else app.saved_index = move(app.saved_index, app.saved_count, buttons);
+    if ((buttons & HidNpadButton_ZL) && !app.queue_focus && app.saved_count &&
+        !app.download_busy && !app.queue_count) {
+        offer_installer(app.saved[app.saved_index].file, NULL);
+        return;
+    }
+    if (buttons & HidNpadButton_X) {
+        if (app.queue_focus && app.queue_count) {
+            remove_queued(app.queue_index);
+            save_download_queue();
+        }
+        else if (!app.queue_focus && app.saved_count)
+            strcpy(app.delete_file, app.saved[app.saved_index].file);
+        return;
+    }
+    if ((buttons & HidNpadButton_A) && !app.queue_focus && app.saved_count) {
+        const char *selected_file = app.saved[app.saved_index].file;
+        if (saved_archive(selected_file)) start_saved(selected_file, true);
+        else if (saved_installable(selected_file)) start_saved(selected_file, false);
+        else if (!app.download_busy && !app.queue_count) offer_installer(selected_file, NULL);
+        else strcpy(app.notice, "DBI можна відкрити після завершення черги");
+    }
+}
+static void input_game(u64 buttons) {
+    if (buttons & HidNpadButton_B) {
+        app.top_focus = TOP_NONE;
+        if (app.game_tab == GAME_FILES) {
+            app.game_tab = GAME_OVERVIEW;
+            return;
+        }
+        for (unsigned source = 0; source < CATALOG_SOURCE_COUNT; ++source)
+            if (app.catalog_busy[source]) atomic_store(&app.pending[source].cancel, true);
+        if (app.gallery_busy) atomic_store(&app.gallery_job.cancel, true);
+        if (app.trailer_busy) atomic_store(&app.trailer_job.cancel, true);
+        if (app.size_job.busy) atomic_store(&app.size_job.cancel, true);
+        app.notice[0] = 0;
+        app.screen = LIBRARY;
+        return;
+    }
+    if (buttons & HidNpadButton_Y) {
+        if (set_favorite(app.favorite_key)) {
+            if (app.favorites_open) rebuild_view(app.active_game.page);
+            app.notice[0] = 0;
+        } else strcpy(app.notice, "Не вдалося зберегти «Вибране»");
+        return;
+    }
+    if (navigate_header(buttons)) return;
+    if (buttons & (left_buttons | right_buttons)) {
+        if ((buttons & left_buttons) && app.game_tab > GAME_OVERVIEW) --app.game_tab;
+        if ((buttons & right_buttons) && app.game_tab < GAME_FILES) ++app.game_tab;
+        return;
+    }
+    if ((buttons & up_buttons) &&
+        ((app.game_tab == GAME_OVERVIEW && !app.description_scroll) ||
+         app.game_tab == GAME_MEDIA ||
+         (app.game_tab == GAME_FILES && !app.file_scroll && app.file_index <= 1))) {
+        app.top_focus = TOP_DOWNLOADS;
+        return;
+    }
+    if (app.game_tab == GAME_FILES) {
+        move_file_selection(buttons);
+    } else if (app.game_tab == GAME_MEDIA) {
+        if (buttons & HidNpadButton_L) step_screenshot(false);
+        if (buttons & HidNpadButton_R) step_screenshot(true);
+        if ((buttons & HidNpadButton_X) && app.trailers.count) open_trailer(0);
+        if (buttons & HidNpadButton_A) {
+            if (app.gallery.count) app.fullscreen_shot = true;
+            else if (app.trailers.count) open_trailer(0);
+        }
+    } else {
+        if ((buttons & HidNpadButton_X) && app.metadata.original[0] &&
+            !(app.port_description[0] && use_romsns_page_media())) {
+            app.show_original = !app.show_original;
+            update_description();
+        }
+        if (buttons & up_buttons) scroll_description(-25);
+        if (buttons & down_buttons) scroll_description(25);
+        if (buttons & HidNpadButton_A) enter_game_files();
+    }
+}
+static void input_library(u64 buttons) {
     if (buttons & HidNpadButton_ZL) {
         app.draft_sort = app.sort;
         app.draft_genre = app.genre;
@@ -1158,6 +1136,31 @@ static void input(u64 buttons) {
             app.screen = GAME;
         }
     }
+}
+static void input(u64 buttons) {
+    if (!buttons || update_in_progress()) return;
+    if (app.confirm_exit) { input_confirm_exit(buttons); return; }
+    if (buttons & HidNpadButton_Plus) {
+        request_exit();
+        return;
+    }
+    if (app.dimmed) { input_dimmed(buttons); return; }
+    if (app.confirm_install) { input_confirm_install(buttons); return; }
+    if (update_dialog_visible()) { input_update_dialog(buttons); return; }
+    if (app.trailer_open) { input_trailer(buttons); return; }
+    if (app.fullscreen_shot) { input_fullscreen_shot(buttons); return; }
+    if (app.choose_download) { input_download_choice(buttons); return; }
+    if (app.delete_file[0]) { input_delete_file(buttons); return; }
+    if (app.settings_open) { input_settings(buttons); return; }
+    if (!app.filters_open && (buttons & HidNpadButton_Minus)) {
+        if (app.screen == DOWNLOADS) darken_download_screen();
+        else toggle_settings();
+        return;
+    }
+    if (app.filters_open) { input_filters(buttons); return; }
+    if (app.screen == DOWNLOADS) { input_downloads(buttons); return; }
+    if (app.screen == GAME) { input_game(buttons); return; }
+    input_library(buttons);
 }
 
 

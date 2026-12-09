@@ -247,6 +247,22 @@ static void focus_after_now(void) {
     }
 }
 
+/* Focus never rests on an empty list. When Y or a dialog empties the list
+ * that has the focus, it goes to «Зараз» if present, else to saved row 0;
+ * a list that keeps rows gets its index clamped. */
+static void focus_off_empty(void) {
+    if (app.queue_count && app.queue_index >= app.queue_count) app.queue_index = app.queue_count - 1;
+    if (now_focused()) return;
+    bool on_queue = app.queue_focus || !app.saved_count;
+    if (on_queue ? app.queue_count : app.saved_count) return;
+    if (now_present()) {
+        now_focus = true;
+    } else if (app.saved_count) {
+        app.queue_focus = false;
+        app.saved_index = 0;
+    }
+}
+
 bool queue_y(char *toast, size_t size) {
     toast[0] = 0;
     bool has_now;
@@ -286,6 +302,7 @@ bool queue_y(char *toast, size_t size) {
                     remove_queued(i);
                     break;
                 }
+        focus_off_empty();
     }
     save_download_queue();
     if (n == 1) snprintf(toast, size, tr("Прибрано: %.150s"), tr(cancel_set[0].name));
@@ -349,6 +366,7 @@ void cancel_dialog_confirm(void) {
         }
     }
     cancel_open = false;
+    focus_off_empty();
     save_download_queue();
 }
 
@@ -476,6 +494,7 @@ void delete_dialog_confirm(void) {
     delete_open = false;
     delete_total = 0;
     prune_marks();
+    focus_off_empty();
     if (failed) {
         strcpy(app.notice, "Не вдалося видалити файл");
     } else if (deleted) {

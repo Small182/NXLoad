@@ -183,6 +183,17 @@ static void prepare_frame(void) {
         } else {
             FileRow rows[CATALOG_SOURCE_COUNT * (CATALOG_FILE_COUNT + 2)];
             size_t count = file_rows(rows);
+            /* R3 item 4: the ring never rests on a source heading or a status
+             * line. On entry and whenever the rows rebuild (a source loads,
+             * a source is switched off) it snaps to the first file row and
+             * scrolls it into view; with no file row yet, nothing is focused. */
+            if (app.file_index >= count || !rows[app.file_index].file)
+                for (size_t i = 0; i < count; ++i)
+                    if (rows[i].file) {
+                        app.file_index = i;
+                        app.file_scroll = SDL_min(app.file_scroll, (int)(i - 1) * FILE_STEP);
+                        break;
+                    }
             if (count) app.file_scroll = clamp_file_scroll(app.file_scroll, count);
         }
     }
@@ -285,9 +296,10 @@ void draw(void) {
                      tr("L / R  Вкладки"), tr("+  Опції"));
         }
         draw_help_footer(legend);
-        toast_draw();
     }
+    /* Toasts on every screen (§2.11), beside the panel while it is open. */
     if (layer_open(LAYER_PANEL)) draw_panel();
+    toast_draw(layer_open(LAYER_PANEL) ? TOAST_RIGHT_PANEL : TOAST_RIGHT);
     if (layer_open(LAYER_FILTERS)) draw_filters();
     if (layer_open(LAYER_UPDATE_DIALOG)) draw_update_dialog();
     enum layer dialog = top_layer(draw_panel_layers, LAYERS_OF(draw_panel_layers));

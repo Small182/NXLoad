@@ -582,7 +582,7 @@ const char *install_package(FichierJob *job, const char *path, InstallFormat for
     rc = ncmContentStorageGetFreeSpaceSize(&sd, &available);
     if (R_FAILED(rc)) { error = service_error(job, "Не вдалося визначити вільне місце", rc); goto done; }
     if (available < 0 || (uint64_t)available < needed) {
-        error = "На microSD бракує місця для встановлення. Завантажений пакет збережено.";
+        error = INSTALL_ERROR_NO_SPACE;
         goto done;
     }
 

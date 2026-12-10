@@ -14,6 +14,7 @@ typedef struct {
     char etag[160];
     char disposition[256];
     long status;
+    int curl_code; // the probe's curl code: a network failure is not a refusal of ranges
 } RangeInfo;
 
 typedef enum {
@@ -21,7 +22,10 @@ typedef enum {
     RANGE_RETRY_SINGLE,
     RANGE_INTERRUPTED,
     RANGE_RATE_LIMIT,
-    RANGE_SD_ERROR
+    RANGE_SD_ERROR,
+    // The network or the server failed (retries spent); the journal is intact
+    // and job->curl_code / job->http say what failed.
+    RANGE_NETWORK
 } RangeResult;
 
 bool range_probe(const RangeSource *source, FichierJob *job, RangeInfo *info);

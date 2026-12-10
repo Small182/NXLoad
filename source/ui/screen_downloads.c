@@ -34,7 +34,7 @@ void draw_downloads(void) {
             rect(66, 225, (int)(bar_width * percent / 100.0), 8, blue);
         }
         if (app.download_paused) {
-            if (app.download.resume_blocked)
+            if (app.download.resume_blocked || app.download.keep_queued)
                 snprintf(line, sizeof(line), "%s", tr(app.download.result));
             else if (total)
                 snprintf(line, sizeof(line), tr("На паузі · %.1f%% · %.1f / %.1f МіБ"),

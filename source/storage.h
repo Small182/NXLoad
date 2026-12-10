@@ -17,8 +17,10 @@
 #define NXLOAD_APP_DIR NXLOAD_STORAGE_PREFIX NXLOAD_APP_RELATIVE
 #define NXLOAD_DOWNLOAD_DIR NXLOAD_STORAGE_PREFIX NXLOAD_DOWNLOAD_RELATIVE
 
+#define NXLOAD_STORAGE_FULL "Бракує місця на microSD"
+
 static inline const char *nxload_storage_error(int error, const char *fallback) {
-    if (error == ENOSPC) return "Бракує місця на microSD";
+    if (error == ENOSPC) return NXLOAD_STORAGE_FULL;
     if (error == EFBIG) return "Перевищено допустимий розмір файлу на microSD";
     return fallback;
 }

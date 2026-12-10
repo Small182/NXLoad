@@ -18,4 +18,10 @@ void choose_transfer(const DownloadRequest *request);
  * queue saved. */
 void finish_download(void);
 
+/* D17: once a downloaded file moves on to unpack or install, the active
+ * request becomes the local one Saved would make (same port owner) and the
+ * queue is saved, so a restart resumes that step from the file with no
+ * network. Main thread only; idempotent. */
+void keep_local_stage(void);
+
 #endif

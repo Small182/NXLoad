@@ -50,7 +50,7 @@ $(GALLERIES): $(TOPDIR)/tools/build-galleries.py
 clean:
 	rm -rf build $(TARGET).elf $(TARGET).nacp $(TARGET).nro
 else
-OFILES := main.o catalog.o game_info.o steam_media.o cover_cache.o fichier.o unpack.o port_ledger.o port_journal.o install.o updater.o settings.o novelty.o language.o range.o tls_platform.o trailers.o safe_file.o app.o draw.o hints.o log.o keyboard.o queue_file.o favorites.o grid.o widgets.o header.o view.o transfer_state.o power.o thread.o covers.o game_page.o queue.o saved.o pipeline.o update_flow.o screen_library.o screen_settings.o screen_game.o screen_downloads.o dialogs.o input_dialogs.o input_game.o input_downloads.o input_settings.o input_library.o layers.o jobs.o frame.o navigation.o
+OFILES := main.o catalog.o game_info.o steam_media.o cover_cache.o fichier.o unpack.o port_ledger.o port_journal.o install.o updater.o settings.o novelty.o language.o range.o net_failure.o tls_platform.o trailers.o safe_file.o app.o draw.o hints.o log.o keyboard.o queue_file.o favorites.o grid.o widgets.o header.o view.o transfer_state.o power.o thread.o covers.o game_page.o queue.o saved.o pipeline.o update_flow.o screen_library.o screen_settings.o screen_game.o screen_downloads.o dialogs.o input_dialogs.o input_game.o input_downloads.o input_settings.o input_library.o layers.o jobs.o frame.o navigation.o
 all: $(OUTPUT).nro
 $(OUTPUT).nro: $(OUTPUT).elf $(OUTPUT).nacp $(TITLEDB) $(CATALOG_META) $(GALLERIES) $(ROMSHQ_SEED)
 $(OUTPUT).elf: $(OFILES) $(ARCHIVE_LIB)

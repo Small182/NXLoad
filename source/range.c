@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #define _FILE_OFFSET_BITS 64
 #include "range.h"
+#include "net_failure.h"
 
 #include <curl/curl.h>
 #include <errno.h>
@@ -254,6 +255,7 @@ bool range_probe(const RangeSource *source, FichierJob *job, RangeInfo *info) {
     CURLcode code = curl_easy_perform(curl);
     curl_easy_cleanup(curl);
     info->status = probe.response.status;
+    info->curl_code = (int)code;
     // Some download CDNs support byte ranges but omit ETag.
     if (code != CURLE_OK || probe.count != 1 ||
         probe.response.total < MIN_PARALLEL_SIZE) return false;
@@ -478,22 +480,26 @@ static size_t resume_sample_body(char *data, size_t size, size_t count, void *ar
     return bytes;
 }
 
-static bool validate_saved_region(const RangeSource *source, const RangeInfo *info,
-                                  FichierJob *job, const char *path,
-                                  uint64_t first, uint64_t span) {
-    if (!span || first > info->length || span > info->length - first) return false;
+typedef enum { REGION_VALID, REGION_MISMATCH, REGION_NETWORK } RegionCheck;
+
+/* REGION_NETWORK: the sample could not be fetched for a temporary reason
+   (net_failure.h), so nothing is known about the saved bytes yet. */
+static RegionCheck validate_saved_region(const RangeSource *source, const RangeInfo *info,
+                                         FichierJob *job, const char *path,
+                                         uint64_t first, uint64_t span) {
+    if (!span || first > info->length || span > info->length - first) return REGION_MISMATCH;
     FILE *local = fopen(path, "rb");
     CURL *curl = curl_easy_init();
     if (!local || !curl) {
         if (local) fclose(local);
         if (curl) curl_easy_cleanup(curl);
-        return false;
+        return REGION_MISMATCH;
     }
     RangeResponse response = {0};
     configure(curl, source, job, &response);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, resume_sample_body);
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, 20L);
-    bool ok = true;
+    bool ok = true, network = false;
     for (unsigned pass = 0; pass < 2 && ok; ++pass) {
         size_t bytes = span < RESUME_SAMPLE_SIZE ? (size_t)span : RESUME_SAMPLE_SIZE;
         uint64_t offset = pass ? first + span - bytes : first;
@@ -515,10 +521,16 @@ static bool validate_saved_region(const RangeSource *source, const RangeInfo *in
         ok = result == CURLE_OK && sample.received == bytes &&
              has_range(&response, offset, offset + bytes - 1) &&
              response.total == info->length;
+        if (!ok && !atomic_load(&job->cancelled) &&
+            net_failure_classify((int)result, response.status, false, NULL, 0).kind == NET_KEEP_NETWORK) {
+            network = true;
+            job->curl_code = (int)result;
+            job->http = response.status;
+        }
     }
     curl_easy_cleanup(curl);
     fclose(local);
-    return ok;
+    return ok ? REGION_VALID : network ? REGION_NETWORK : REGION_MISMATCH;
 }
 
 static uint64_t milliseconds(void) {
@@ -557,9 +569,10 @@ RangeResult range_download(const RangeSource *source, const RangeInfo *info, Fic
         block_size = previous.block_size;
     } else if (existing.st_size > 0 && existing.st_size < length) {
         // Convert a paused sequential .part to a verified range journal.
-        if (!validate_saved_region(source, info, job, partial_path,
-                                   0, (uint64_t)existing.st_size))
-            return RANGE_INTERRUPTED;
+        RegionCheck check = validate_saved_region(source, info, job, partial_path,
+                                                  0, (uint64_t)existing.st_size);
+        if (check != REGION_VALID)
+            return check == REGION_NETWORK ? RANGE_NETWORK : RANGE_INTERRUPTED;
         legacy_saved = (uint64_t)existing.st_size;
         block_size = 4 * MIB;
     } else if (existing.st_size != 0) {
@@ -656,14 +669,14 @@ RangeResult range_download(const RangeSource *source, const RangeInfo *info, Fic
     }
     if (previous.magic[0] && saved &&
         (!info->etag[0] || strcmp(previous.etag, header.etag))) {
-        bool valid = true;
+        RegionCheck valid = REGION_VALID;
         if (first_done < chunks) {
             uint64_t offset = (uint64_t)first_done * block_size;
             uint64_t span = info->length - offset;
             if (span > block_size) span = block_size;
             valid = validate_saved_region(source, info, job, partial_path,
                                           offset, span);
-            if (valid && last_done != first_done) {
+            if (valid == REGION_VALID && last_done != first_done) {
                 offset = (uint64_t)last_done * block_size;
                 span = info->length - offset;
                 if (span > block_size) span = block_size;
@@ -671,18 +684,18 @@ RangeResult range_download(const RangeSource *source, const RangeInfo *info, Fic
                                               offset, span);
             }
         }
-        if (valid) {
-            for (size_t i = 0; i < chunks && valid; ++i) {
+        if (valid == REGION_VALID) {
+            for (size_t i = 0; i < chunks && valid == REGION_VALID; ++i) {
                 if (!prefix[i]) continue;
                 valid = validate_saved_region(source, info, job, partial_path,
                                               (uint64_t)i * block_size, prefix[i]);
             }
         }
-        if (!valid) {
+        if (valid != REGION_VALID) {
             fclose(state);
             free(bits);
             free(prefix);
-            return RANGE_INTERRUPTED;
+            return valid == REGION_NETWORK ? RANGE_NETWORK : RANGE_INTERRUPTED;
         }
     }
     if (previous.magic[0] && strcmp(previous.etag, header.etag)) {
@@ -763,7 +776,17 @@ RangeResult range_download(const RangeSource *source, const RangeInfo *info, Fic
             uint64_t length = part->last - part->first + 1;
             if (code != CURLE_OK || part->received != length) {
                 if (atomic_load(&job->cancelled) || part->received == length ||
-                    part->retries >= MAX_RANGE_RETRIES || !retryable_range_error(code)) goto done;
+                    part->retries >= MAX_RANGE_RETRIES || !retryable_range_error(code)) {
+                    // Retries spent or no retry: a temporary failure keeps
+                    // the journal for A; anything else falls back as before.
+                    if (!atomic_load(&job->cancelled) && part->received != length &&
+                        net_failure_classify((int)code, part->response.status, false,
+                                             NULL, 0).kind == NET_KEEP_NETWORK) {
+                        job->curl_code = (int)code;
+                        result = RANGE_NETWORK;
+                    }
+                    goto done;
+                }
                 ++part->retries;
                 if (!request_remaining(multi, part)) goto done;
                 ++active;

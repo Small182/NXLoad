@@ -241,6 +241,8 @@ static size_t on_header(char *data, size_t size, size_t count, void *arg) {
 
 #define DESTINATION_EXISTS_TEXT "%.150s уже є в «Збережені». Встанови або видали його там"
 #define RESUME_REFUSED_TEXT "Сервер не підтримує відновлення. A — спробувати ще раз · Y — скасувати й видалити завантажене"
+#define RESUME_CHECK_TEXT "Хостинг вимагає перевірку в браузері. A — спробувати ще раз · Y — скасувати й видалити завантажене"
+#define RESUME_NOT_RETURNED_TEXT "Хостинг не повернув файл. A — спробувати ще раз · Y — скасувати й видалити завантажене"
 #define RESUME_UNVERIFIED_TEXT "Не вдалося перевірити збережені блоки. A — спробувати ще раз · Y — скасувати й видалити завантажене"
 
 static void partial_path(char out[256], const char *url, const char *id) {
@@ -340,6 +342,16 @@ static void keep_failure(FichierJob *job, int code, long http, bool sd_write) {
     job->curl_code = code;
     job->http = http;
     if (!failure.text) failure.text = NET_TEXT_NETWORK;
+    if (!sd_write && !atomic_load(&job->received) &&
+        (!strcmp(failure.text, NET_TEXT_NETWORK) || !strcmp(failure.text, NET_TEXT_SERVER))) {
+        // Nothing was saved yet: do not promise kept progress.
+        char partial[256];
+        struct stat saved;
+        partial_path(partial, job->url, job->dlarchive_id ? job->dlarchive_id : job->romshq_id);
+        if (stat(partial, &saved) || saved.st_size <= 0)
+            failure.text = !strcmp(failure.text, NET_TEXT_NETWORK) ? NET_TEXT_NETWORK_NONE :
+                                                                     NET_TEXT_SERVER_NONE;
+    }
     job->result = http == 429 && job->dlarchive ?
         "DLArchive обмежив кількість запитів · A — повторити" : failure.text;
     log_error("download kept in the queue: curl %d (%s), HTTP %ld%s", code,
@@ -379,12 +391,18 @@ static bool parallel_download(Transfer *t, const char *url, const char *referer)
         bool temporary = net_failure_keep(net_failure_classify(info.curl_code, info.status,
                                                                false, NULL, 0));
         if (had_partial && !temporary && info.status >= 400) {
-            // The file is gone or refused (404, 403, 410...): no resume can
-            // help, so the item leaves the queue and its partial goes too.
-            fichier_discard_partial(job->url, job->dlarchive_id ? job->dlarchive_id : job->romshq_id);
-            job->result = info.status == 403 ? "Хостинг вимагає перевірку в браузері" :
-                                               "Хостинг не повернув файл";
             log_error("resume probe refused: HTTP %ld", info.status);
+            if (info.status == 404 || info.status == 410 || info.status == 416) {
+                // The host says the file is gone or changed: the saved blocks
+                // cannot be resumed, so the item leaves and its partial goes.
+                fichier_discard_partial(job->url, job->dlarchive_id ? job->dlarchive_id : job->romshq_id);
+                job->result = "Хостинг не повернув файл";
+                return true;
+            }
+            // Any other refusal (a challenge, an expired session) may pass:
+            // keep the partial and its journal, the user decides with A or Y.
+            job->resume_blocked = true;
+            job->result = info.status == 403 ? RESUME_CHECK_TEXT : RESUME_NOT_RETURNED_TEXT;
             return true;
         }
         if (had_partial && !temporary) {

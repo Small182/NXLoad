@@ -21,6 +21,10 @@ bool zr_held(void);
 
 /* «Зараз»: the active transfer Y can cancel (not the NXLoad update). */
 bool now_present(void);
+/* R4: open on the tab last used in this run (first time: «Черга» if it has
+ * anything); L/R and the jump on a new transfer set it. */
+void choose_downloads_tab(void);
+void set_downloads_tab(bool queue);
 /* The queue column's focus is on the «Зараз» card, not on a row. */
 bool now_focused(void);
 void set_now_focus(bool focused);
@@ -39,6 +43,10 @@ size_t saved_mark_count(uint64_t *bytes);
 
 /* Bytes of partial data on microSD for a transfer, 0 when it has none. */
 uint64_t row_data_bytes(const DownloadRequest *row);
+/* row_data_bytes() as the queue rows show it: read once, then kept (see
+ * selection.c); forget_shown_bytes() reads them again on the next draw. */
+uint64_t shown_row_bytes(const DownloadRequest *row);
+void forget_shown_bytes(void);
 /* What Y on the queue side would do now, for the footer: rows in the set and
  * whether any has data. */
 size_t queue_set_preview(bool *with_data);

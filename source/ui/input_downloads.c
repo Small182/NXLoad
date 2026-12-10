@@ -46,8 +46,7 @@ void input_downloads_dialog(u64 buttons) {
  * opens DBI, and elsewhere it is another key. */
 static bool undo_key_live(void) {
     /* ZL undoes only on the queue side of Downloads, with nothing over it. */
-    return app.screen == DOWNLOADS && !app.settings_open && !panel_open() &&
-           (app.queue_focus || !app.saved_count);
+    return app.screen == DOWNLOADS && !app.settings_open && !panel_open() && app.queue_focus;
 }
 
 static void queue_side_y(void) {
@@ -73,7 +72,7 @@ void downloads_undo(void) {
 }
 
 void input_downloads(u64 buttons) {
-    bool queue_side = app.queue_focus || !app.saved_count;
+    bool queue_side = app.queue_focus;
     if (buttons & HidNpadButton_B) {
         app.screen = app.previous;
         return;
@@ -90,6 +89,9 @@ void input_downloads(u64 buttons) {
             return;
         }
     }
+    /* An empty «Збережені» has no file for A, X, Y or ZL to act on. */
+    bool no_file = !queue_side && !app.saved_count;
+    if (no_file) buttons &= ~(u64)(HidNpadButton_A | HidNpadButton_X | HidNpadButton_Y | HidNpadButton_ZL);
     if (buttons & HidNpadButton_Y) {
         if (queue_side) {
             queue_side_y();
@@ -115,9 +117,10 @@ void input_downloads(u64 buttons) {
         }
         return;
     }
-    if (buttons & (left_buttons | HidNpadButton_L)) app.queue_focus = false;
-    if (buttons & (right_buttons | HidNpadButton_R)) app.queue_focus = true;
-    queue_side = app.queue_focus || !app.saved_count;
+    /* R4 tabs: «Черга» on the left (L, Left), «Збережені» on the right (R, Right). */
+    if (buttons & (left_buttons | HidNpadButton_L)) set_downloads_tab(true);
+    if (buttons & (right_buttons | HidNpadButton_R)) set_downloads_tab(false);
+    queue_side = app.queue_focus;
     if (queue_side && now_focused()) {
         /* The header takes no focus (R1-3): Up stays on «Зараз». */
         if ((buttons & down_buttons) && app.queue_count) {

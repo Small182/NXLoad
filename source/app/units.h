@@ -13,5 +13,7 @@ void format_speed(char *out, size_t size, double bytes_per_second);
 void format_percent(char *out, size_t size, double percent);
 /* «≈ 6 хв», «≈ 1 год 5 хв», «< 1 хв». */
 void format_eta(char *out, size_t size, uint64_t seconds);
+/* Ukrainian plural forms: 0 for 1 файл, 1 for 2 файли, 2 for 5 файлів. */
+unsigned plural_form(size_t n);
 
 #endif

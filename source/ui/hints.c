@@ -14,7 +14,7 @@ static bool hint_key(const char *name) {
     static const char *const keys[] = {
         "A", "B", "X", "Y", "L", "R", "ZL", "ZR",
         "+", "-", "−", "←", "→", "↑", "↓",
-        "L / R", "← / →", "↑ / ↓"
+        "L / R", "← / →", "↑ / ↓", "ZR + X"
     };
     for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); ++i)
         if (!strcmp(keys[i], name)) return true;
@@ -31,7 +31,12 @@ static int hint_single_width(const char *name, int height) {
     return height;
 }
 
+/* A combo («ZR + X»: hold the first, press the second): two badges with a
+ * small plus between them, the one way the footer and the panel draw it. */
+#define COMBO_GAP 14
+
 static int hint_badge_width(const char *key, int height) {
+    if (!strcmp(key, "ZR + X")) return hint_single_width("ZR", height) + COMBO_GAP + hint_single_width("X", height);
     if (!strcmp(key, "L / R") || !strcmp(key, "← / →") ||
         !strcmp(key, "↑ / ↓"))
         return hint_single_width(!strcmp(key, "L / R") ? "L" : "←", height) +
@@ -240,6 +245,14 @@ static void hint_single_badge(const char *key, int x, int y, int height,
 }
 
 static void hint_badge(const char *key, int x, int y, int height, SDL_Color ink) {
+    if (!strcmp(key, "ZR + X")) {
+        hint_single_badge("ZR", x, y, height, ink);
+        int middle = x + hint_single_width("ZR", height) + COMBO_GAP / 2;
+        rect(middle - 4, y + height / 2 - 1, 9, 2, ink);
+        rect(middle - 1, y + height / 2 - 4, 2, 9, ink);
+        hint_single_badge("X", x + hint_single_width("ZR", height) + COMBO_GAP, y, height, ink);
+        return;
+    }
     if (!strcmp(key, "L / R") || !strcmp(key, "← / →") ||
         !strcmp(key, "↑ / ↓")) {
         const char *left = !strcmp(key, "L / R") ? "L" :

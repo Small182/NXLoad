@@ -19,6 +19,5 @@ const Dialog *choose_download_dialog(void);
 /* M3 / M4 (Y on the queue, with data) or M7 (Y on «Збережені»). */
 const Dialog *downloads_dialog(void);
 /* "1.4 ГіБ", "350.0 МіБ". */
-void size_text(char *out, size_t size, uint64_t bytes);
 
 #endif

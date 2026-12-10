@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "language.h"
 #include "app/app.h"
 #include "ui/draw.h"
 
@@ -18,15 +19,22 @@ void update_header_status(uint64_t now, bool battery_service) {
 
     FsFileSystem *sd = fsdevGetDeviceFileSystem("sdmc");
     s64 available = 0, capacity = 0;
+    app.sd_known = sd && R_SUCCEEDED(fsFsGetFreeSpace(sd, "/", &available)) &&
+                   R_SUCCEEDED(fsFsGetTotalSpace(sd, "/", &capacity)) &&
+                   capacity > 0 && available >= 0 && available <= capacity;
+    app.sd_free = app.sd_known ? (uint64_t)available : 0;
+    app.sd_capacity = app.sd_known ? (uint64_t)capacity : 0;
+}
+
+/* «SD: 118/256 ГБ»: whole decimal gigabytes (§3.5), the same width as before. */
+static void sd_status(char *out, size_t size) {
     const uint64_t gigabyte = UINT64_C(1000000000);
-    if (sd && R_SUCCEEDED(fsFsGetFreeSpace(sd, "/", &available)) &&
-        R_SUCCEEDED(fsFsGetTotalSpace(sd, "/", &capacity)) &&
-        capacity > 0 && available >= 0 && available <= capacity) {
-        snprintf(app.sd_status, sizeof(app.sd_status), "SD: %" PRIu64 "/%" PRIu64 "Gb",
-                 (uint64_t)available / gigabyte, ((uint64_t)capacity + gigabyte / 2) / gigabyte);
-    } else {
-        strcpy(app.sd_status, "SD: —");
+    if (!app.sd_known) {
+        snprintf(out, size, "SD: —");
+        return;
     }
+    snprintf(out, size, "SD: %" PRIu64 "/%" PRIu64 " %s", app.sd_free / gigabyte,
+             (app.sd_capacity + gigabyte / 2) / gigabyte, tr("ГБ"));
 }
 
 void draw_header(void) {
@@ -37,7 +45,9 @@ void draw_header(void) {
         rect(SETTINGS_X, TOP_Y + TOP_HEIGHT - 3, SETTINGS_END - SETTINGS_X, 3, theme.accent);
 
     if (library && !app.settings_open) {
-        right_text(app.normal, app.sd_status, HEADER_ACTION_X - SD_STATUS_WIDTH - SD_STATUS_GAP,
+        char status[48];
+        sd_status(status, sizeof(status));
+        right_text(app.normal, status, HEADER_ACTION_X - SD_STATUS_WIDTH - SD_STATUS_GAP,
                    32, SD_STATUS_WIDTH, theme.text2);
         icon_circle(HEADER_ACTION_X + 17, 42, 8, 2, theme.text);
         for (int i = 0; i < 3; ++i)

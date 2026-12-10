@@ -48,3 +48,9 @@ void format_eta(char *out, size_t size, uint64_t seconds) {
     else if (minutes < 60) snprintf(out, size, tr("≈ %u хв"), minutes);
     else snprintf(out, size, tr("≈ %u год %u хв"), minutes / 60, minutes % 60);
 }
+
+unsigned plural_form(size_t n) {
+    if (n % 10 == 1 && n % 100 != 11) return 0;
+    if (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)) return 1;
+    return 2;
+}

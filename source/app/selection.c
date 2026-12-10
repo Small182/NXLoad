@@ -188,7 +188,7 @@ size_t saved_mark_count(uint64_t *bytes) {
     for (size_t i = 0; i < app.saved_count; ++i)
         if (saved_file_marked(i)) {
             ++n;
-            if (bytes) *bytes += file_bytes(app.saved[i].file);
+            if (bytes) *bytes += app.saved[i].bytes;
         }
     return n;
 }
@@ -196,6 +196,49 @@ size_t saved_mark_count(uint64_t *bytes) {
 uint64_t row_data_bytes(const DownloadRequest *row) {
     if (row->app_update || row->unpack || row->install_local) return 0;
     return fichier_partial_bytes(row->url, partial_id(row));
+}
+
+/* «завантажено» under a queued row is drawn every frame but read from microSD
+ * once: the sizes are kept until Downloads opens again, a transfer starts,
+ * stops or pauses, or the queue changes length (a queued row's partial files
+ * change only then). Keyed by the row, so a reorder keeps them. */
+typedef struct {
+    uint64_t key, bytes;
+} ShownBytes;
+static ShownBytes shown_bytes[DOWNLOAD_QUEUE_LIMIT];
+static size_t shown_count;
+static size_t shown_queue_count = (size_t)-1;
+static bool shown_busy, shown_paused;
+
+static uint64_t row_key(const DownloadRequest *row) {
+    uint64_t hash = 1469598103934665603ull;
+    const char *parts[2] = {row->url, row->id};
+    for (int p = 0; p < 2; ++p) {
+        for (const char *c = parts[p]; *c; ++c) hash = (hash ^ (unsigned char)*c) * 1099511628211ull;
+        hash = (hash ^ 0xff) * 1099511628211ull;
+    }
+    return hash;
+}
+
+void forget_shown_bytes(void) {
+    shown_count = 0;
+    shown_queue_count = (size_t)-1;
+}
+
+uint64_t shown_row_bytes(const DownloadRequest *row) {
+    if (shown_queue_count != app.queue_count || shown_busy != app.download_busy ||
+        shown_paused != app.download_paused) {
+        shown_count = 0;
+        shown_queue_count = app.queue_count;
+        shown_busy = app.download_busy;
+        shown_paused = app.download_paused;
+    }
+    uint64_t key = row_key(row);
+    for (size_t i = 0; i < shown_count; ++i)
+        if (shown_bytes[i].key == key) return shown_bytes[i].bytes;
+    uint64_t bytes = row_data_bytes(row);
+    if (shown_count < DOWNLOAD_QUEUE_LIMIT) shown_bytes[shown_count++] = (ShownBytes){key, bytes};
+    return bytes;
 }
 
 /* The set Y acts on: the marked rows, else «Зараз» when it has the focus (or
@@ -232,7 +275,8 @@ size_t queue_set_preview(bool *with_data) {
     size_t n = queue_set(set, &has_now);
     *with_data = false;
     if (has_now && now_is_local()) return n;
-    for (size_t i = 0; i < n && !*with_data; ++i) *with_data = row_data_bytes(&set[i]) != 0;
+    /* Drawn every frame: the kept sizes, not microSD (Y itself reads it again). */
+    for (size_t i = 0; i < n && !*with_data; ++i) *with_data = shown_row_bytes(&set[i]) != 0;
     return n;
 }
 
@@ -252,33 +296,37 @@ static void stop_now_cancelled(void) {
     app.header_status_at = 0;
 }
 
-/* Y took «Зараз» away: focus goes to the first queue row, else to the
- * first saved file, else nowhere (as a787b57 did with the saved list). */
-static void focus_after_now(void) {
-    now_focus = false;
-    if (app.queue_count) {
-        app.queue_focus = true;
-        app.queue_index = 0;
-    } else if (app.saved_count) {
-        app.queue_focus = false;
-        app.saved_index = 0;
-    }
+/* R4 tabs: one tab at a time, and the tab never changes by itself. The
+ * screen opens on the tab last used in this run; the first time on «Черга»
+ * when it has anything, else on «Збережені». */
+static bool tab_known;
+
+void choose_downloads_tab(void) {
+    if (!tab_known) app.queue_focus = app.queue_count || now_present();
+    tab_known = true;
 }
 
-/* Focus never rests on an empty list. When Y or a dialog empties the list
- * that has the focus, it goes to «Зараз» if present, else to saved row 0;
- * a list that keeps rows gets its index clamped. */
+void set_downloads_tab(bool queue) {
+    app.queue_focus = queue;
+    tab_known = true;
+}
+
+/* Y took «Зараз» away: focus goes to the first queue row; with none the
+ * «Черга» tab shows its empty state (R4: no jump to «Збережені»). */
+static void focus_after_now(void) {
+    now_focus = false;
+    app.queue_index = 0;
+}
+
+/* Focus never rests on a stale row. When Y or a dialog empties the queue,
+ * it goes to «Зараз» if present, else the tab shows its empty state; a list
+ * that keeps rows gets its index clamped. */
 static void focus_off_empty(void) {
     if (app.queue_count && app.queue_index >= app.queue_count) app.queue_index = app.queue_count - 1;
-    if (now_focused()) return;
-    bool on_queue = app.queue_focus || !app.saved_count;
-    if (on_queue ? app.queue_count : app.saved_count) return;
-    if (now_present()) {
-        now_focus = true;
-    } else if (app.saved_count) {
-        app.queue_focus = false;
-        app.saved_index = 0;
-    }
+    if (!app.queue_count) app.queue_index = 0;
+    if (app.saved_count && app.saved_index >= app.saved_count) app.saved_index = app.saved_count - 1;
+    if (now_focused() || !app.queue_focus || app.queue_count) return;
+    if (now_present()) now_focus = true;
 }
 
 bool queue_y(char *toast, size_t size) {
@@ -379,7 +427,10 @@ void cancel_dialog_confirm(void) {
             /* Past the download by now: the file is complete, nothing to cancel. */
             focus_after_now();
         } else if (queued(row, &index)) {
-            if (!shares_now_partial(row)) fichier_discard_partial(row->url, partial_id(row));
+            if (!shares_now_partial(row)) {
+                fichier_discard_partial(row->url, partial_id(row));
+                forget_shown_bytes();
+            }
             remove_queued(index);
         }
     }

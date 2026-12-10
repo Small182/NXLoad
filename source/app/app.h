@@ -106,6 +106,7 @@ typedef struct {
 
 typedef struct {
     char file[256];
+    uint64_t bytes; /* read by refresh_saved(), never per frame */
 } SavedFile;
 
 typedef struct {
@@ -159,8 +160,9 @@ typedef struct {
     Settings settings;
     uint64_t background_check_at;
     uint64_t header_status_at;
+    uint64_t sd_free, sd_capacity; /* numbers only: formatted when drawn (§3.5) */
     int battery_percent;
-    char sd_status[48];
+    bool sd_known;
     CatalogIndex catalogs[CATALOG_SOURCE_COUNT];
     CatalogEntry entries[MERGED_CAPACITY];
     NoveltyTracker novelty;

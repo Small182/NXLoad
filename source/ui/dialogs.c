@@ -8,6 +8,7 @@
 #include "language.h"
 #include "storage.h"
 #include "updater.h"
+#include "app/units.h"
 #include "app/selection.h"
 #include "app/transfer_state.h"
 #include "ui/dialog.h"
@@ -198,17 +199,6 @@ const Dialog *choose_download_dialog(void) {
     return &dialog;
 }
 
-void size_text(char *out, size_t size, uint64_t bytes) {
-    if (bytes >= UINT64_C(1) << 30) snprintf(out, size, tr("%.1f ГіБ"), bytes / 1073741824.0);
-    else snprintf(out, size, tr("%.1f МіБ"), bytes / 1048576.0);
-}
-
-/* Ukrainian plural forms: 1 файл, 2 файли, 5 файлів. */
-static unsigned plural(size_t n) {
-    if (n % 10 == 1 && n % 100 != 11) return 0;
-    if (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)) return 1;
-    return 2;
-}
 
 /* M3: «Зараз» or one queued row with data; M4: a set with data in some. */
 static const Dialog *cancel_dialog(void) {
@@ -218,8 +208,8 @@ static const Dialog *cancel_dialog(void) {
     uint64_t have = 0, total = 0;
     if (count == 1) {
         if (!cancel_has_now(&have, &total) || !have) cancel_data_count(&have), total = 0;
-        size_text(have_text, sizeof(have_text), have);
-        size_text(total_text, sizeof(total_text), total);
+        format_bytes(have_text, sizeof(have_text), have);
+        format_bytes(total_text, sizeof(total_text), total);
         if (total > have) snprintf(what, sizeof(what), tr("Завантажено %s з %s. Цю частину буде видалено з microSD."),
                                    have_text, total_text);
         else snprintf(what, sizeof(what), tr("Завантажено %s. Цю частину буде видалено з microSD."), have_text);
@@ -231,8 +221,8 @@ static const Dialog *cancel_dialog(void) {
         return &dialog;
     }
     size_t with_data = cancel_data_count(&have);
-    size_text(have_text, sizeof(have_text), have);
-    snprintf(title, sizeof(title), tr(plural(count) == 2 ? "Скасувати %zu завантажень?" : "Скасувати %zu завантаження?"),
+    format_bytes(have_text, sizeof(have_text), have);
+    snprintf(title, sizeof(title), tr(plural_form(count) == 2 ? "Скасувати %zu завантажень?" : "Скасувати %zu завантаження?"),
              count);
     snprintf(gone, sizeof(gone), tr("У %zu уже є скачане: %s буде видалено з microSD."), with_data, have_text);
     snprintf(rest, sizeof(rest), "%s", with_data < count ? tr("Решта просто зникне з черги.") : "");
@@ -252,8 +242,8 @@ static const Dialog *delete_dialog(void) {
     static Dialog dialog;
     uint64_t bytes;
     size_t count = delete_set_count(&bytes);
-    size_text(bytes_text, sizeof(bytes_text), bytes);
-    snprintf(title, sizeof(title), tr(titles[plural(count)]), count, bytes_text);
+    format_bytes(bytes_text, sizeof(bytes_text), bytes);
+    snprintf(title, sizeof(title), tr(titles[plural_form(count)]), count, bytes_text);
     names[0] = 0;
     for (size_t i = 0; i < count && i < 3; ++i) {
         size_t used = strlen(names);
@@ -274,8 +264,8 @@ static const Dialog *delete_dialog(void) {
     space[0] = 0;
     if (sd_space(&available, &capacity)) {
         char after[32], total[32];
-        size_text(after, sizeof(after), available + bytes < capacity ? available + bytes : capacity);
-        size_text(total, sizeof(total), capacity);
+        format_bytes(after, sizeof(after), available + bytes < capacity ? available + bytes : capacity);
+        format_bytes(total, sizeof(total), capacity);
         snprintf(space, sizeof(space), tr("Після видалення вільно %s з %s"), after, total);
     }
     dialog = (Dialog){

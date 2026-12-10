@@ -6,142 +6,501 @@
 
 #include "fichier.h"
 #include "language.h"
-#include "app/transfer_state.h"
-#include "app/view.h"
-#include "ui/draw.h"
+#include "app/file_name.h"
 #include "app/selection.h"
-#include "ui/dialogs.h"
+#include "app/transfer_state.h"
+#include "app/units.h"
+#include "ui/dialog.h"
+#include "ui/draw.h"
+#include "ui/hints.h"
 #include "ui/toast.h"
 #include "ui/widgets.h"
 
-/* A row with its mark square (design §2.7): X ticks it, Y acts on the ticked rows. */
-static void marked_row(size_t i, size_t cursor, int x, int y, int width, const char *label, bool marked) {
-    row(i, cursor, x, y, width, "");
-    if (marked) {
-        /* README §3.1 marked: a filled accent square with an on-accent tick. */
-        rect(x + 12, y + 12, 18, 18, theme.accent);
-        SDL_SetRenderDrawColor(app.renderer, theme.on_accent.r, theme.on_accent.g,
-                               theme.on_accent.b, theme.on_accent.a);
-        for (int t = 0; t < 3; ++t) {
-            SDL_RenderDrawLine(app.renderer, x + 15, y + 19 + t, x + 19, y + 23 + t);
-            SDL_RenderDrawLine(app.renderer, x + 19, y + 23 + t, x + 26, y + 15 + t);
-        }
-    } else {
-        rect(x + 12, y + 12, 18, 2, theme.text2);
-        rect(x + 12, y + 28, 18, 2, theme.text2);
-        rect(x + 12, y + 12, 2, 18, theme.text2);
-        rect(x + 28, y + 12, 2, 18, theme.text2);
-    }
-    text(app.normal, label, x + 40, y + 8, width - 51, i == cursor ? theme.text : theme.text2);
+/* «Завантаження» (design README §2.7, boards 06, 07, 09): one tab at a time,
+ * «Черга» (the «Зараз» card and the rows after it) or «Збережені» (the files
+ * on microSD under the card's bar). Every size goes through app/units.h. */
+
+#define LEFT 40
+#define WIDTH 1200
+#define TABS_Y 93
+#define CARD_Y 144
+#define CARD_H 196
+#define ROW_H 64
+#define ROW_PITCH 70
+#define SAVED_TOP 214
+#define SAVED_ROWS 6
+#define BAR_X 140
+#define BAR_W 680
+#define SIZE_ROOM 120
+
+bool downloads_failed(void) {
+    return app.download_paused && !app.active_transfer.app_update &&
+           (app.download.resume_blocked || app.download.keep_queued);
 }
 
-void draw_downloads(void) {
-    const int bar_width = 1148, marker_width = 172;
-    rect(40, 106, 1200, 530, theme.surface);
-    /* «Зараз» with the focus: raised fill now, the ring at the end of the frame. */
-    bool card = app.queue_focus && now_focused();
-    if (card) focus_box(40, 106, 1200, 186);
-    unsigned stage = app.download_busy || app.download_finished ? transfer_stage() : 0;
-    bool copying = app.download_busy && stage == 1 && atomic_load(&app.download.copying_port_files);
-    text(app.large, app.active_transfer.app_update && (app.download_busy || app.download_finished) ?
-         "Оновлення NXLoad" : stage == 2 ? "Встановлення" : copying ? "Перенесення файлів порту" :
-         stage == 1 ? "Розпакування" :
-         "Завантаження", 66, 128, 1100, theme.text);
-    if (app.download_busy || app.download_finished) {
-        uint64_t have = atomic_load(&app.download.received), total = atomic_load(&app.download.total);
-        double percent = total ? SDL_min(100.0, 100.0 * have / total) : 0;
-        char line[192];
-        text(app.normal, tr(app.active_transfer.name), 66, 182, 825, theme.text);
-        rect(66, 225, bar_width, 8, theme.line);
-        if (app.download_busy && stage == 1) {
-            int travel = bar_width - marker_width;
-            int offset = (int)(SDL_GetTicks64() / 8 % (2 * travel));
-            rect(66 + SDL_min(offset, 2 * travel - offset), 225, marker_width, 8, theme.accent);
-        } else {
-            rect(66, 225, (int)(bar_width * percent / 100.0), 8, theme.accent);
+const char *downloads_a_word(void) {
+    if (app.download_paused) return downloads_failed() ? "Повторити" : "Продовжити";
+    if (network_download_active() && !app.active_transfer.app_update) return "Пауза";
+    return NULL;
+}
+
+static int width_of(TTF_Font *font, const char *label) {
+    int pixels = 0;
+    if (label && *label) TTF_SizeUTF8(font, label, &pixels, NULL);
+    return pixels;
+}
+
+/* part_b percent of b over a: the error card's tint over the surface. */
+static SDL_Color mix(SDL_Color a, SDL_Color b, int part_b) {
+    return (SDL_Color){(Uint8)((a.r * (100 - part_b) + b.r * part_b) / 100),
+                       (Uint8)((a.g * (100 - part_b) + b.g * part_b) / 100),
+                       (Uint8)((a.b * (100 - part_b) + b.b * part_b) / 100), 255};
+}
+
+/* A label in a small rounded box («NSP»); returns its width. */
+static int pill(int x, int middle, const char *label, SDL_Color fill, SDL_Color ink) {
+    if (!label || !*label) return 0;
+    int width = width_of(app.small, label) + 20, height = 28;
+    round_rect(x, middle - height / 2, width, height, 6, fill);
+    text(app.small, label, x + 10, middle - TTF_FontHeight(app.small) / 2, width - 18, ink);
+    return width;
+}
+
+/* README §3.1 marked: a filled accent square with an on-accent tick; else an outline. */
+static void mark_box(int x, int middle, bool marked) {
+    const int size = 26, y = middle - size / 2;
+    if (marked) {
+        round_rect(x, y, size, size, 6, theme.accent);
+        SDL_SetRenderDrawColor(app.renderer, theme.on_accent.r, theme.on_accent.g, theme.on_accent.b,
+                               theme.on_accent.a);
+        for (int t = 0; t < 3; ++t) {
+            SDL_RenderDrawLine(app.renderer, x + 6, y + 12 + t, x + 11, y + 17 + t);
+            SDL_RenderDrawLine(app.renderer, x + 11, y + 17 + t, x + 20, y + 7 + t);
         }
-        if (app.download_paused) {
-            if (app.download.resume_blocked || app.download.keep_queued)
-                snprintf(line, sizeof(line), "%s", tr_result(app.download.result));
-            else if (total)
-                snprintf(line, sizeof(line), tr("На паузі · %.1f%% · %.1f / %.1f МіБ"),
-                         percent, have / 1048576.0, total / 1048576.0);
-            else strcpy(line, "На паузі · A — продовжити");
-        } else if (app.download_busy && stage == 2) {
-            if (total)
-                snprintf(line, sizeof(line), tr("Встановлення на microSD · %.1f%% · %.1f / %.1f МіБ"),
-                         percent, have / 1048576.0, total / 1048576.0);
-            else strcpy(line, "Перевірка пакета…");
-        } else if (copying) {
-            strcpy(line, "Додавання файлів до папки switch…");
-        } else if (app.download_busy && stage == 1) {
-            snprintf(line, sizeof(line), tr("Розпаковано %.1f МіБ"), have / 1048576.0);
-        } else if (app.download_busy && total) {
-            snprintf(line, sizeof(line), tr("%.1f%%  ·  %.1f / %.1f МіБ  ·  %.1f МіБ/с"),
-                     percent, have / 1048576.0, total / 1048576.0, app.speed / 1048576.0);
-        } else if (app.download_busy && have) {
-            snprintf(line, sizeof(line), tr("%.1f МіБ  ·  %.1f МіБ/с"), have / 1048576.0, app.speed / 1048576.0);
-        } else if (app.download_busy) {
-            strcpy(line, app.active_transfer.app_update ? "Отримання файлу оновлення…" : "Запит адреси файлу…");
-        } else if (fichier_job_saved(&app.download)) {
-            snprintf(line, sizeof(line), tr("Збережено · %.1f МіБ · середня %.1f МіБ/с"),
-                     have / 1048576.0, app.download.avg_speed / 1048576.0);
-        } else if (atomic_load(&app.download.installing) || atomic_load(&app.download.unpacking) ||
-                   app.active_transfer.install_local || app.active_transfer.install_after_download || app.active_transfer.app_update) {
-            snprintf(line, sizeof(line), "%s", tr_result(app.download.result));
-        } else {
-            snprintf(line, sizeof(line), tr("%s  ·  API HTTP %ld  ·  Файл HTTP %ld"),
-                     tr_result(app.download.result), app.download.api_http, app.download.http);
-        }
-        /* Accent text only on background or surface; the raised card takes text. */
-        SDL_Color status = card ? theme.text : theme.accent;
-        text(app.small, line, 66, 249, app.download_busy ? 815 : bar_width, status);
-        if (app.download_busy && have < total && app.speed > 0 && app.speed_stage == stage) {
-            uint64_t seconds = (uint64_t)SDL_min(359999.0, (total - have) / app.speed + 0.99);
-            char eta[80];
-            snprintf(eta, sizeof(eta), tr("Залишилось %02" PRIu64 ":%02" PRIu64 ":%02" PRIu64),
-                     seconds / 3600, seconds / 60 % 60, seconds % 60);
-            right_text(app.small, eta, 889, 249, 325, status);
-        }
-        if (app.download_finished)
-            text(app.small, app.download.tls_detail, 66, 270, 1148, theme.text2);
+    } else {
+        ring(x, y, size, size, 6, 2, theme.text2);
     }
-    rect(650, 298, 1, 288, theme.line);
-    text(app.normal, "Збережені файли", 66, 293, 560, app.queue_focus ? theme.text2 : theme.text);
-    char queue_title[80];
-    snprintf(queue_title, sizeof(queue_title), tr("У черзі · %zu"), app.queue_count);
-    text(app.normal, queue_title, 677, 293, 537, app.queue_focus ? theme.text : theme.text2);
-    char count_text[96];
-    uint64_t marked_bytes;
+}
+
+/* The text with its middle cut out when it does not fit, so the start and
+ * the end (the version, the extension) stay. Cached: rows are drawn every
+ * frame and measuring is not free. */
+static const char *cut_middle(TTF_Font *font, const char *label, int width) {
+    static struct {
+        TTF_Font *font;
+        int width;
+        char label[256], out[256];
+    } cache[16];
+    static unsigned next;
+    const size_t slots = sizeof(cache) / sizeof(cache[0]);
+    for (size_t i = 0; i < slots; ++i)
+        if (cache[i].font == font && cache[i].width == width && !strcmp(cache[i].label, label)) return cache[i].out;
+    unsigned slot = next++ % slots;
+    const char *source = cache[slot].label;
+    char *out = cache[slot].out;
+    cache[slot].font = font;
+    cache[slot].width = width;
+    snprintf(cache[slot].label, sizeof(cache[slot].label), "%s", label);
+    snprintf(out, sizeof(cache[slot].out), "%s", source);
+    if (width_of(font, out) <= width) return out;
+    /* The start of every character, so a cut never splits one. */
+    size_t starts[257], count = 0, length = strlen(source);
+    for (size_t i = 0; i < length; ++i)
+        if ((source[i] & 0xc0) != 0x80) starts[count++] = i;
+    starts[count] = length;
+    /* Keep a head and a slightly longer tail, fewer characters each try. */
+    for (size_t keep = count - 1; keep > 1; --keep) {
+        size_t tail = keep / 2 + keep / 6, head = keep - tail;
+        snprintf(out, sizeof(cache[slot].out), "%.*s...%s", (int)starts[head], source,
+                 source + starts[count - tail]);
+        if (width_of(font, out) <= width) return out;
+    }
+    snprintf(out, sizeof(cache[slot].out), "...");
+    return out;
+}
+
+static const char *host_label(GameFileSource source) {
+    switch (source) {
+    case FILE_DLARCHIVE: return "DLArchive";
+    case FILE_ROMSHQ_SIGNED: return "ROMsHQ";
+    case FILE_DATANODES: return "DataNodes";
+    case FILE_1FICHIER: return "1fichier";
+    }
+    return "";
+}
+
+static bool network_row(const DownloadRequest *row) {
+    return !row->unpack && !row->install_local && !row->app_update;
+}
+
+/* The format of a row's file, when its address or its name says it. */
+static void row_format(const DownloadRequest *row, FileName *name) {
+    char file[256];
+    const char *slash = strrchr(row->url, '/');
+    snprintf(file, sizeof(file), "%s", slash ? slash + 1 : row->url);
+    file[strcspn(file, "?#")] = 0;
+    parse_file_name(file, name);
+    if (!name->format[0]) parse_file_name(row->name, name);
+}
+
+static bool archive_format(const FileName *name) {
+    return !strcmp(name->format, "RAR") || !strcmp(name->format, "ZIP");
+}
+
+/* What the row does when its turn comes: its last stage (pipeline.c). */
+static const char *row_action(const DownloadRequest *row, const FileName *name) {
+    if (row->unpack) return "розпакувати";
+    if (row->install_local || row->install_after_download) return "встановити";
+    if (archive_format(name) && !row->homebrew_port) return "розпакувати";
+    return "лише завантажити";
+}
+
+static void draw_tabs(void) {
+    char queue[64], saved[64];
+    snprintf(queue, sizeof(queue), tr("Черга · %zu"), app.queue_count + (now_present() ? 1 : 0));
+    snprintf(saved, sizeof(saved), tr("Збережені · %zu"), app.saved_count);
+    int x = LEFT, middle = TABS_Y + 15;
+    x += draw_hint_glyph("L", x + hint_glyph_width("L"), TABS_Y, theme.text2) + 22;
+    const char *labels[2] = {queue, saved};
+    for (int i = 0; i < 2; ++i) {
+        bool active = (i == 0) == app.queue_focus;
+        int width = width_of(app.normal, labels[i]);
+        text(app.normal, labels[i], x, middle - TTF_FontHeight(app.normal) / 2, width + 2,
+             active ? theme.text : theme.text2);
+        if (active) rect(x, TABS_Y + 36, width, 3, theme.accent);
+        x += width + (i ? 22 : 36);
+    }
+    draw_hint_glyph("R", x + hint_glyph_width("R"), TABS_Y, theme.text2);
+}
+
+/* «Позначено 2 · 4,0 ГБ» ending at `right`, the count in accent. */
+static void draw_marked(int right, int y, size_t count, const char *size) {
+    if (!count) return;
+    char head[48], tail[48] = "";
+    snprintf(head, sizeof(head), tr("Позначено %zu"), count);
+    if (size) snprintf(tail, sizeof(tail), " · %s", size);
+    int tail_width = width_of(app.small, tail), head_width = width_of(app.small, head);
+    text(app.small, tail, right - tail_width, y, tail_width + 2, theme.text2);
+    text(app.small, head, right - tail_width - head_width, y, head_width + 2, theme.accent);
+}
+
+/* The A box with its word, top right of the card; returns its width. */
+static int card_action_width(const char *word) {
+    return 24 + hint_glyph_width("A") + 12 + width_of(app.normal, tr(word)) + 24;
+}
+
+static void draw_card_action(int right, int y, const char *word, SDL_Color fill) {
+    const char *label = tr(word);
+    int glyph = hint_glyph_width("A"), width = card_action_width(word);
+    round_rect(right - width, y, width, 60, 10, fill);
+    draw_hint_glyph("A", right - width + 24 + glyph, y + 15, theme.text);
+    text(app.normal, label, right - width + 24 + glyph + 12, y + 30 - TTF_FontHeight(app.normal) / 2,
+         width_of(app.normal, label) + 2, theme.text);
+}
+
+/* This transfer's stages only: done is a filled dot, the current one an
+ * accent dot with accent text, the next a hollow ring with grey text. */
+static void draw_stages(int x, int middle, SDL_Color current_ink) {
+    const DownloadRequest *now = &app.active_transfer;
+    FileName name;
+    row_format(now, &name);
+    const char *stages[4];
+    size_t count = 0, current = 0;
+    unsigned stage = transfer_stage();
+    bool network = network_row(now), archive = archive_format(&name) || app.download.stage_archive;
+    if (network) {
+        stages[count++] = "Адреса";
+        /* «Завантаження» is the screen's own name in English («Downloads»). */
+        stages[count++] = language_english() ? "Download" : "Завантаження";
+    }
+    if (now->unpack || (network && archive && (now->install_after_download || !now->homebrew_port)))
+        stages[count++] = "Розпакування";
+    if (now->install_local || now->install_after_download) stages[count++] = "Встановлення";
+    if (!count) return;
+    uint64_t have = atomic_load(&app.download.received), total = atomic_load(&app.download.total);
+    if (network && stage == 0) current = app.download_busy && !have && !total ? 0 : 1;
+    else if (stage == 1) current = network ? 2 : 0;
+    else if (stage == 2) current = count - 1;
+    if (current >= count) current = count - 1;
+    for (size_t i = 0; i < count; ++i) {
+        if (i) {
+            rect(x, middle, 24, 1, theme.text3);
+            x += 36;
+        }
+        SDL_Color ink = i < current ? theme.text : i == current ? current_ink : theme.text3;
+        icon_circle(x + 4, middle, 4, i <= current ? 4 : 1, ink);
+        const char *label = tr(stages[i]);
+        int width = width_of(app.small, label);
+        text(app.small, label, x + 16, middle - TTF_FontHeight(app.small) / 2, width + 2,
+             i == current ? current_ink : theme.text2);
+        x += 16 + width + 12;
+    }
+}
+
+/* The grey line under the bar: «42 % · 1,8 з 4,2 ГБ · 6,4 МБ/с · DLArchive · NSP»,
+ * «Залишилось ≈ 6 хв» on the right while the speed is known. */
+static void draw_progress_line(int x, int y, int right, unsigned stage, bool copying) {
+    uint64_t have = atomic_load(&app.download.received), total = atomic_load(&app.download.total);
+    char line[256] = "", piece[64], have_text[32], total_text[32];
+    bool speed_known = app.download_busy && app.speed > 0 && app.speed_stage == stage;
+    if (total) {
+        format_percent(piece, sizeof(piece), SDL_min(100.0, 100.0 * have / total));
+        int width = width_of(app.small, piece);
+        text(app.small, piece, x, y, width + 2, theme.text);
+        x += width;
+        format_bytes(have_text, sizeof(have_text), have);
+        format_bytes(total_text, sizeof(total_text), total);
+        size_t lead = (size_t)snprintf(line, sizeof(line), " · ");
+        snprintf(line + lead, sizeof(line) - lead, tr("%s з %s"), have_text, total_text);
+    } else if (copying) {
+        snprintf(line, sizeof(line), "%s", tr("Додавання файлів до папки switch…"));
+    } else if (app.download_busy && stage == 2) {
+        snprintf(line, sizeof(line), "%s", tr("Перевірка пакета…"));
+    } else if (have) {
+        format_bytes(line, sizeof(line), have);
+    } else if (app.download_busy && stage == 0) {
+        snprintf(line, sizeof(line), "%s",
+                 tr(app.active_transfer.app_update ? "Отримання файлу оновлення…" : "Запит адреси файлу…"));
+    }
+    if (speed_known) {
+        format_speed(piece, sizeof(piece), app.speed);
+        snprintf(line + strlen(line), sizeof(line) - strlen(line), "%s%s", line[0] ? " · " : "", piece);
+    }
+    FileName name;
+    row_format(&app.active_transfer, &name);
+    if (network_row(&app.active_transfer))
+        snprintf(line + strlen(line), sizeof(line) - strlen(line), "%s%s", line[0] ? " · " : "",
+                 host_label(app.active_transfer.source));
+    if (name.format[0])
+        snprintf(line + strlen(line), sizeof(line) - strlen(line), "%s%s", line[0] ? " · " : "", name.format);
+    int eta_room = 0;
+    if (speed_known && have < total) {
+        char eta[48];
+        format_eta(eta, sizeof(eta), (uint64_t)SDL_min(359999.0, (total - have) / app.speed + 0.99));
+        snprintf(piece, sizeof(piece), tr("Залишилось %s"), eta);
+        eta_room = width_of(app.small, piece) + 2;
+        right_text(app.small, piece, right - eta_room, y, eta_room, theme.text2);
+        eta_room += 24;
+    }
+    text(app.small, line, x, y, right - eta_room - x, theme.text2);
+}
+
+/* «Зараз»: the transfer that runs or is paused, or the error card (F1) when
+ * it stopped on an error. Gone as soon as nothing runs: no stale card. */
+static void draw_now(void) {
+    bool failed = downloads_failed(), focused = app.queue_focus && now_focused();
+    SDL_Color fill = mix(focused ? theme.surface2 : theme.surface, theme.error, failed ? 12 : 0);
+    round_rect(LEFT, CARD_Y, WIDTH, CARD_H, 12, fill);
+    if (failed) ring(LEFT, CARD_Y, WIDTH, CARD_H, 12, 1, theme.error);
+    if (focused) focus_ring(LEFT, CARD_Y, WIDTH, CARD_H, 12);
+    /* Accent and error text only on background or surface; the raised card takes text. */
+    SDL_Color strong = focused ? theme.text : theme.accent, alarm = focused ? theme.text : theme.error;
+    const int x = LEFT + 28, right = LEFT + WIDTH - 28, small = TTF_FontHeight(app.small);
+    const char *word = downloads_a_word();
+    int action_room = 0;
+    if (word) {
+        draw_card_action(right, CARD_Y + 20, word, focused ? theme.surface : theme.surface2);
+        action_room = card_action_width(word) + 24;
+    }
+    unsigned stage = transfer_stage();
+    bool copying = app.download_busy && stage == 1 && atomic_load(&app.download.copying_port_files);
+    if (failed) {
+        icon_circle(x + 9, CARD_Y + 30, 9, 2, alarm);
+        rect(x + 8, CARD_Y + 24, 2, 8, alarm);
+        rect(x + 8, CARD_Y + 34, 2, 2, alarm);
+        text(app.small, "Не вдалося", x + 26, CARD_Y + 30 - small / 2, 300, alarm);
+    } else {
+        const char *state = app.download_paused ? "на паузі" : stage == 2 ? "встановлюється" :
+                            stage == 1 ? "розпаковується" : "завантажується";
+        char head[48];
+        snprintf(head, sizeof(head), "%s · ", tr("Зараз"));
+        int head_width = width_of(app.small, head);
+        text(app.small, head, x, CARD_Y + 30 - small / 2, head_width + 2, theme.text2);
+        text(app.small, state, x + head_width, CARD_Y + 30 - small / 2, 300,
+             app.download_paused ? theme.text2 : strong);
+    }
+    const char *title = app.active_transfer.app_update ? "Оновлення NXLoad" : tr(app.active_transfer.name);
+    text(app.normal, title, x, CARD_Y + 50, right - x - action_room, theme.text);
+    if (failed) {
+        text(app.normal, tr_result(app.download.result), x, CARD_Y + 96, right - x, theme.text);
+        /* The HTTP codes only when the host gave them. */
+        char detail[96] = "";
+        if (app.download.api_http) snprintf(detail, sizeof(detail), "API HTTP %ld", app.download.api_http);
+        if (app.download.http)
+            snprintf(detail + strlen(detail), sizeof(detail) - strlen(detail), tr("%sфайл HTTP %ld"),
+                     detail[0] ? " · " : "", app.download.http);
+        text(app.small, detail, x, CARD_Y + 134, right - x, theme.text3);
+        return;
+    }
+    draw_stages(x, CARD_Y + 104, strong);
+    /* The bar: progress, or a moving marker while unpacking has no total. */
+    uint64_t have = atomic_load(&app.download.received), total = atomic_load(&app.download.total);
+    const int bar_y = CARD_Y + 132, bar_w = right - x, marker = 172;
+    rect(x, bar_y, bar_w, 8, focused ? theme.surface : theme.surface2);
+    if (app.download_busy && stage == 1 && !total) {
+        int travel = bar_w - marker, offset = (int)(SDL_GetTicks64() / 8 % (2 * travel));
+        rect(x + SDL_min(offset, 2 * travel - offset), bar_y, marker, 8, theme.accent);
+    } else if (total) {
+        rect(x, bar_y, (int)(bar_w * SDL_min(1.0, (double)have / total)), 8,
+             app.download_paused ? theme.text3 : theme.accent);
+    }
+    draw_progress_line(x, CARD_Y + 154, right, stage, copying);
+}
+
+static void draw_queue_row(size_t i, int y, size_t number, bool focused) {
+    const DownloadRequest *row = &app.queue[i];
+    round_rect(LEFT, y, WIDTH, ROW_H, 10, focused ? theme.surface2 : theme.surface);
+    if (focused) focus_ring(LEFT, y, WIDTH, ROW_H, 10);
+    int middle = y + ROW_H / 2, x = LEFT + 20;
+    mark_box(x, middle, queue_row_marked(i));
+    char label[24];
+    snprintf(label, sizeof(label), "%zu", number);
+    text(app.normal, label, x + 44, middle - TTF_FontHeight(app.normal) / 2, 40, theme.text2);
+    x += 96;
+    FileName name;
+    row_format(row, &name);
+    int width = pill(x, middle, name.format, focused ? theme.surface : theme.surface2, theme.text2);
+    if (width) x += width + 16;
+    /* «DataNodes · встановити»: the size is not known before the transfer starts. */
+    char right[96];
+    snprintf(right, sizeof(right), "%s%s%s", network_row(row) ? host_label(row->source) : "",
+             network_row(row) ? " · " : "", tr(row_action(row, &name)));
+    int right_width = SDL_min(width_of(app.small, right) + 2, 420);
+    right_text(app.small, right, LEFT + WIDTH - 20 - right_width, middle - TTF_FontHeight(app.small) / 2,
+               right_width, theme.text2);
+    int room = LEFT + WIDTH - 20 - right_width - 24 - x;
+    uint64_t data = shown_row_bytes(row);
+    SDL_Color ink = focused ? theme.text : theme.text2;
+    if (data) {
+        char size[32], line[64];
+        format_bytes(size, sizeof(size), data);
+        snprintf(line, sizeof(line), tr("завантажено %s"), size);
+        text(app.normal, tr(row->name), x, y + 6, room, ink);
+        text(app.small, line, x, y + 36, room, theme.text2);
+    } else {
+        text(app.normal, tr(row->name), x, middle - TTF_FontHeight(app.normal) / 2, room, ink);
+    }
+}
+
+static void draw_queue(void) {
+    bool now = app.download_busy || app.download_paused;
+    if (now) draw_now();
+    if (!now && !app.queue_count) {
+        centered_text(app.normal, "Черга порожня. Файли додаються на сторінці гри", LEFT, 300, WIDTH, theme.text2);
+        draw_control_hints(app.small, tr("B  Назад"), LEFT, 344, WIDTH, theme.text2, HINTS_CENTER);
+        return;
+    }
+    if (!app.queue_count) return;
+    int label_y = now ? CARD_Y + CARD_H + 16 : CARD_Y + 6, top = label_y + 30;
+    size_t rows = now ? 3 : 6;
+    text(app.small, "Далі в черзі", LEFT, label_y, 600, theme.text2);
+    draw_marked(LEFT + WIDTH, label_y, queue_mark_count(), NULL);
+    bool rows_focused = app.queue_focus && !now_focused();
+    size_t first = first_visible(app.queue_index, rows);
+    for (size_t i = first; i < app.queue_count && i < first + rows; ++i)
+        draw_queue_row(i, top + (int)(i - first) * ROW_PITCH, i + (now ? 2 : 1),
+                       rows_focused && i == app.queue_index);
+}
+
+/* microSD: the whole card, what is used on it, and the saved files' share of
+ * that in accent; «■ 14 файлів · 19,6 ГБ · вільно 118 ГБ з 256 ГБ». */
+static void draw_sd_bar(uint64_t saved_bytes) {
+    const int middle = CARD_Y + 22, small = TTF_FontHeight(app.small);
+    bool known = app.sd_known && app.sd_capacity;
+    text(app.small, "microSD", LEFT, middle - small / 2, BAR_X - LEFT - 12, theme.text2);
+    rect(BAR_X, middle - 4, BAR_W, 8, theme.surface2);
+    if (known) {
+        uint64_t used = app.sd_capacity > app.sd_free ? app.sd_capacity - app.sd_free : 0;
+        uint64_t saved = SDL_min(saved_bytes, used);
+        int used_w = (int)((double)BAR_W * used / app.sd_capacity);
+        int saved_w = (int)((double)BAR_W * saved / app.sd_capacity);
+        if (saved && saved_w < 3) saved_w = SDL_min(3, used_w);
+        rect(BAR_X, middle - 4, used_w - saved_w, 8, theme.text3);
+        rect(BAR_X + used_w - saved_w, middle - 4, saved_w, 8, theme.accent);
+    }
+    static const char *const files[] = {"%zu файл", "%zu файли", "%zu файлів"};
+    char legend[160], size[32];
+    snprintf(legend, sizeof(legend), tr(files[plural_form(app.saved_count)]), app.saved_count);
+    format_bytes(size, sizeof(size), saved_bytes);
+    snprintf(legend + strlen(legend), sizeof(legend) - strlen(legend), " · %s", size);
+    if (known) {
+        char free_text[32], capacity[32], part[96];
+        format_bytes(free_text, sizeof(free_text), app.sd_free);
+        format_bytes(capacity, sizeof(capacity), app.sd_capacity);
+        snprintf(part, sizeof(part), tr("вільно %s з %s"), free_text, capacity);
+        snprintf(legend + strlen(legend), sizeof(legend) - strlen(legend), " · %s", part);
+    }
+    int room = LEFT + WIDTH - (BAR_X + BAR_W + 44);
+    int width = SDL_min(width_of(app.small, legend) + 2, room);
+    right_text(app.small, legend, LEFT + WIDTH - width, middle - small / 2, width, theme.text2);
+    rect(LEFT + WIDTH - width - 22, middle - 7, 14, 14, theme.accent);
+}
+
+static void draw_saved_row(size_t i, int y, int width, bool focused) {
+    const SavedFile *file = &app.saved[i];
+    round_rect(LEFT, y, width, ROW_H, 10, focused ? theme.surface2 : theme.surface);
+    if (focused) focus_ring(LEFT, y, width, ROW_H, 10);
+    int middle = y + ROW_H / 2, x = LEFT + 20;
+    mark_box(x, middle, saved_file_marked(i));
+    x += 44;
+    FileName name;
+    parse_file_name(file->file, &name);
+    /* Names line up after a 64 px label column; a wider label pushes its own. */
+    int pill_width = pill(x, middle, name.format, focused ? theme.surface : theme.surface2, theme.text2);
+    x += SDL_max(64, pill_width) + 16;
+    /* 0: refresh_saved() could not stat the file (or it is empty): no size. */
+    char size[32] = "";
+    if (file->bytes) format_bytes(size, sizeof(size), file->bytes);
+    int size_x = LEFT + width - 20 - SIZE_ROOM;
+    if (size[0]) right_text(app.normal, size, size_x, middle - TTF_FontHeight(app.normal) / 2, SIZE_ROOM, theme.text2);
+    int room = size_x - 24 - x;
+    char detail[128];
+    file_name_detail(&name, detail, sizeof(detail));
+    SDL_Color ink = focused ? theme.text : theme.text2;
+    /* The middle goes, never the start or the end; the raw name is in A's dialog. */
+    const char *shown = cut_middle(app.normal, name.name, room);
+    if (detail[0]) {
+        text(app.normal, shown, x, y + 6, room + 4, ink);
+        text(app.small, detail, x, y + 36, room, theme.text3);
+    } else {
+        text(app.normal, shown, x, middle - TTF_FontHeight(app.normal) / 2, room + 4, ink);
+    }
+}
+
+static void draw_saved(void) {
+    uint64_t saved_bytes = 0, marked_bytes = 0;
+    for (size_t i = 0; i < app.saved_count; ++i) saved_bytes += app.saved[i].bytes;
+    draw_sd_bar(saved_bytes);
     size_t marked = saved_mark_count(&marked_bytes);
     if (marked) {
         char size[32];
-        size_text(size, sizeof(size), marked_bytes);
-        snprintf(count_text, sizeof(count_text), tr("Позначено %zu · %s"), marked, size);
-        right_text(app.small, count_text, 366, 298, 258, theme.accent);
+        format_bytes(size, sizeof(size), marked_bytes);
+        draw_marked(LEFT + WIDTH, TABS_Y + 15 - TTF_FontHeight(app.small) / 2, marked, size);
     }
-    if ((marked = queue_mark_count())) {
-        snprintf(count_text, sizeof(count_text), tr("Позначено %zu"), marked);
-        right_text(app.small, count_text, 977, 298, 237, theme.accent);
+    if (!app.saved_count) {
+        centered_text(app.normal, "Тут з'являться завантажені файли", LEFT, 300, WIDTH, theme.text2);
+        draw_control_hints(app.small, tr("L  Черга"), LEFT, 344, WIDTH, theme.text2, HINTS_CENTER);
+        return;
     }
-    size_t first = first_visible(app.saved_index, FILE_ROWS);
-    for (size_t i = first; i < app.saved_count && i < first + FILE_ROWS; ++i)
-        marked_row(i, app.queue_focus ? SIZE_MAX : app.saved_index, 66,
-                   332 + (int)(i - first) * 46, 558, app.saved[i].file, saved_file_marked(i));
-    size_t queue_cursor = app.queue_focus && !card ? app.queue_index : SIZE_MAX;
-    first = first_visible(app.queue_index, FILE_ROWS);
-    for (size_t i = first; i < app.queue_count && i < first + FILE_ROWS; ++i) {
-        char label[CATALOG_TEXT];
-        if (app.queue[i].install_after_download)
-            snprintf(label, sizeof(label), tr("↓ + Встановити · %.145s"), tr(app.queue[i].name));
-        else
-            snprintf(label, sizeof(label), "%s", tr(app.queue[i].name));
-        marked_row(i, queue_cursor, 677, 332 + (int)(i - first) * 46, 537, label, queue_row_marked(i));
+    bool scroll = app.saved_count > SAVED_ROWS;
+    int width = scroll ? WIDTH - 12 : WIDTH;
+    size_t first = first_visible(app.saved_index, SAVED_ROWS);
+    for (size_t i = first; i < app.saved_count && i < first + SAVED_ROWS; ++i)
+        draw_saved_row(i, SAVED_TOP + (int)(i - first) * ROW_PITCH, width, !app.queue_focus && i == app.saved_index);
+    if (scroll) {
+        int track = SAVED_ROWS * ROW_PITCH - (ROW_PITCH - ROW_H);
+        int thumb = SDL_max(24, track * SAVED_ROWS / (int)app.saved_count);
+        int top = (int)((double)(track - thumb) * first / (app.saved_count - SAVED_ROWS));
+        rect(LEFT + WIDTH - 4, SAVED_TOP + top, 4, thumb, theme.text3);
     }
-    if (!app.saved_count) text(app.small, "Поки немає збережених файлів", 66, 342, 550, theme.text2);
-    if (!app.queue_count) text(app.small, "Черга порожня", 677, 342, 535, theme.text2);
+}
+
+void draw_downloads(void) {
+    draw_tabs();
+    if (app.queue_focus) draw_queue();
+    else draw_saved();
     const char *notice = SDL_GetTicks64() < app.deleted_until ? "Файл видалено" : app.notice;
-    /* The notice stops before the toast stack (§2.11), as before at 640. */
-    int notice_width = toast_visible() ? SDL_min(1148, toast_left(TOAST_RIGHT) - 66 - 18) : 1148;
-    text(app.small, notice, 66, 608, notice_width, theme.text2);
+    /* The notice stops before the toast stack (§2.11). */
+    int notice_width = toast_visible() ? SDL_min(WIDTH, toast_left(TOAST_RIGHT) - LEFT - 18) : WIDTH;
+    text(app.small, notice, LEFT, 636, notice_width, theme.text2);
 }

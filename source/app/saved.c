@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "install.h"
@@ -45,7 +46,13 @@ void refresh_saved(void) {
             const char *ext = strrchr(entry->d_name, '.');
             if (n < sizeof(app.saved[0].file) && (package_name(entry->d_name) || archive_name(entry->d_name) ||
                 (ext && !strcasecmp(ext, ".bin") && (saved_archive(entry->d_name) || saved_installable(entry->d_name))))) {
-                strcpy(app.saved[app.saved_count++].file, entry->d_name);
+                SavedFile *saved = &app.saved[app.saved_count++];
+                strcpy(saved->file, entry->d_name);
+                char path[320];
+                struct stat info;
+                int length = snprintf(path, sizeof(path), NXLOAD_DOWNLOAD_DIR "/%s", entry->d_name);
+                saved->bytes = length > 0 && (size_t)length < sizeof(path) && !stat(path, &info) &&
+                               S_ISREG(info.st_mode) ? (uint64_t)info.st_size : 0;
             }
         }
         closedir(dir);

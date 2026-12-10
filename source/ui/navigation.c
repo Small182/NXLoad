@@ -50,6 +50,7 @@
 #include "app/saved.h"
 #include "app/update_flow.h"
 #include "app/jobs.h"
+#include "app/selection.h"
 #include "ui/frame.h"
 #include "ui/screen_library.h"
 #include "ui/screen_settings.h"
@@ -89,6 +90,8 @@ int tab_left(size_t tab) {
 void open_downloads(void) {
     if (app.screen == DOWNLOADS) return;
     if (!app.download_busy) refresh_saved();
+    forget_shown_bytes();
+    choose_downloads_tab();
     app.notice[0] = 0;
     app.deleted_until = 0;
     app.previous = app.screen;

@@ -272,10 +272,12 @@ void draw(void) {
         /* Design §2.7: X marks, Y acts on the marked rows (else the focused
          * one), ZL puts back what Y took off the queue. */
         char legend[768], y_text[96], zl_text[96] = "";
-        bool queue_side = app.queue_focus || !app.saved_count;
+        bool queue_side = app.queue_focus;
         if (queue_side) {
-            const char *a = app.download_paused ? "A  Продовжити" :
-                            network_download_active() && !app.active_transfer.app_update ? "A  Пауза" : "";
+            /* Whole keys, so check_lang sees them: «A  Пауза», «A  Продовжити», «A  Повторити». */
+            const char *word = downloads_a_word(), *a = "";
+            if (word) a = !strcmp(word, "Пауза") ? "A  Пауза" : !strcmp(word, "Продовжити") ? "A  Продовжити" :
+                          "A  Повторити";
             bool with_data;
             size_t count = queue_set_preview(&with_data);
             if (!count) y_text[0] = 0;
@@ -289,6 +291,9 @@ void draw(void) {
                      tr("B  Назад"), markable ? "    " : "", markable ? tr("X  Позначити") : "",
                      y_text[0] ? "    " : "", y_text,
                      zl_text[0] ? "    " : "", zl_text, tr("L / R  Вкладки"), tr("+  Опції"));
+        } else if (!app.saved_count) {
+            /* An empty «Збережені»: nothing to act on, only the way back. */
+            snprintf(legend, sizeof(legend), "%s    %s    %s", tr("B  Назад"), tr("L / R  Вкладки"), tr("+  Опції"));
         } else {
             snprintf(legend, sizeof(legend), "%s    %s    %s    %s    %s    %s    %s",
                      tr("A  Встановити / розпакувати"), tr("B  Назад"), tr("X  Позначити"), tr("Y  Видалити…"),

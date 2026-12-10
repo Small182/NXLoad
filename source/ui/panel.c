@@ -21,6 +21,7 @@
 #include "ui/input_game.h"
 #include "ui/input_library.h"
 #include "ui/input_settings.h"
+#include "ui/screen_downloads.h"
 #include "ui/toast.h"
 
 /* Design §2.6, only the actions the app already has, and every action the
@@ -54,19 +55,40 @@ static size_t focus;
  * goes when its toast ends, the Downloads side can switch), so focus
  * follows the item, not the row number. */
 static enum item focused;
+/* The list as it was when focus last settled: when the focused item goes
+ * (PAUSE when the transfer ends), focus moves to its nearest neighbour that
+ * is still there, never to whatever now sits at the old row number. */
+static enum item last_list[ITEMS];
+static size_t last_count;
+
+static size_t find_item(const enum item *list, size_t count, enum item item) {
+    for (size_t i = 0; i < count; ++i)
+        if (list[i] == item) return i;
+    return count;
+}
 
 static void refocus(const enum item *list, size_t count) {
-    for (size_t i = 0; i < count; ++i)
-        if (list[i] == focused) {
-            focus = i;
-            return;
+    size_t at = find_item(list, count, focused);
+    if (at == count) {
+        size_t old = find_item(last_list, last_count, focused);
+        at = 0;
+        for (size_t step = 1; old < last_count && step < last_count; ++step) {
+            size_t next = old + step < last_count ? find_item(list, count, last_list[old + step]) : count;
+            size_t before = old >= step ? find_item(list, count, last_list[old - step]) : count;
+            if (next < count || before < count) {
+                at = next < count ? next : before;
+                break;
+            }
         }
-    if (focus >= count) focus = count - 1;
+    }
+    focus = at;
     focused = list[focus];
+    memcpy(last_list, list, count * sizeof(list[0]));
+    last_count = count;
 }
 
 static bool queue_side(void) {
-    return app.queue_focus || !app.saved_count;
+    return app.queue_focus;
 }
 
 /* Y «Вибране» of the footer acts on a game: the catalog's focused one (not
@@ -83,9 +105,7 @@ static bool favorite_target(char key[CATALOG_TEXT]) {
 
 /* A on the queue side, as the footer shows it: «Продовжити» or «Пауза». */
 static const char *pause_label(void) {
-    if (app.download_paused) return "Продовжити";
-    if (network_download_active() && !app.active_transfer.app_update) return "Пауза";
-    return NULL;
+    return downloads_a_word();
 }
 
 /* A newer NXLoad is known (a check found it and it was put aside with B),
@@ -124,6 +144,9 @@ static size_t items(enum item *list, size_t *nxload) {
             list[n++] = ITEM_MARK_ALL;
             list[n++] = ITEM_INVERT;
         }
+    } else if (app.screen == DOWNLOADS && !app.saved_count) {
+        /* «Збережені» is empty: only the undo, if any. */
+        if (undo_count()) list[n++] = ITEM_UNDO;
     } else if (app.screen == DOWNLOADS) {
         list[n++] = ITEM_SAVED_A;
         list[n++] = ITEM_SAVED_Y;
@@ -175,7 +198,7 @@ static const char *glyph(enum item item) {
     case ITEM_SEARCH: return "X";
     case ITEM_DOWNLOADS: return "ZR";
     case ITEM_QUEUE_Y: case ITEM_SAVED_Y: return "Y";
-    case ITEM_MARK_ALL: return "ZR+X";
+    case ITEM_MARK_ALL: return "ZR + X";
     case ITEM_SAVED_A: return "A";
     case ITEM_SCREEN_OFF: return "−";
     default: return NULL;
@@ -253,12 +276,6 @@ void input_panel(u64 buttons) {
     if (buttons & HidNpadButton_A) act(focused);
 }
 
-static int glyph_width(const char *key) {
-    if (!key) return 0;
-    if (!strcmp(key, "ZR+X")) return hint_glyph_width("ZR") + 6 + hint_glyph_width("X");
-    return hint_glyph_width(key);
-}
-
 void draw_panel(void) {
     enum item list[ITEMS];
     size_t nxload, count = items(list, &nxload);
@@ -289,18 +306,12 @@ void draw_panel(void) {
             focus_ring(x - 8, y + 4, width + 16, ROW - 8, 10);
         }
         const char *key = glyph(list[i]);
-        int keys = glyph_width(key);
+        int keys = key ? hint_glyph_width(key) : 0;
         int middle = y + (ROW - TTF_FontHeight(app.normal)) / 2;
         /* The label gets every pixel the glyph leaves: no label is cut. */
         text(app.normal, label(list[i]), x + 12, middle, width - 12 - (keys ? keys + 12 : 0),
              i == focus ? theme.text : theme.text2);
-        if (key) {
-            /* ZR+X: two badges, X on the right. */
-            int right = x + width, top = y + (ROW - 30) / 2;
-            bool pair = !strcmp(key, "ZR+X");
-            right -= draw_hint_glyph(pair ? "X" : key, right, top, theme.text2);
-            if (pair) draw_hint_glyph("ZR", right - 6, top, theme.text2);
-        }
+        if (key) draw_hint_glyph(key, x + width, y + (ROW - 30) / 2, theme.text2);
         y += ROW;
     }
     draw_control_hints(app.normal, tr("A  Обрати    B  Закрити"), x, FOOTER_Y, width, theme.text2, HINTS_RIGHT);

@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include "queue.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #include "language.h"
@@ -10,6 +11,7 @@
 #include "app/saved.h"
 #include "app/update_flow.h"
 #include "platform/thread.h"
+#include "ui/toast.h"
 
 static void launch_next_transfer(void);
 
@@ -100,6 +102,7 @@ const char *enqueue_transfer(const DownloadRequest *request) {
         return "Додано до черги";
     }
     bool app_update = request->app_update;
+    if (!app_update) set_downloads_tab(true);
     launch_next_transfer();
     if (!app_update) {
         app.notice[0] = 0;
@@ -133,6 +136,18 @@ void keep_local_stage(void) {
     // name, install_after_download, homebrew_port and port_owner stay. The
     // worker no longer reads job->url or job->dlarchive_id at this stage.
     if (!save_download_queue()) strcpy(app.notice, "Не вдалося зберегти чергу завантажень");
+}
+
+/* A finished step that leaves a file installed, unpacked or saved: the
+ * results pipeline.c and fichier.c set on success (§2.11 «Готово»). */
+static bool finished_well(const FichierJob *job) {
+    static const char *const good[] = {"Встановлено на microSD", "Архів розпаковано", "Розпаковано ·",
+                                       "Порт встановлено", "Файл збережено"};
+    if (!job->result || atomic_load(&job->cancelled)) return false;
+    if (fichier_job_saved(job)) return true;
+    for (size_t i = 0; i < sizeof(good) / sizeof(good[0]); ++i)
+        if (!strncmp(job->result, good[i], strlen(good[i]))) return true;
+    return false;
 }
 
 void finish_download(void) {
@@ -180,6 +195,17 @@ void finish_download(void) {
         if (app.download.dbi_file[0] && !atomic_load(&app.download.cancelled))
             offer_installer(app.download.dbi_file, app.download.result);
         refresh_saved();
+        /* The card leaves on this frame (no stale «Зараз»): a toast tells how it ended. */
+        if (!finished_update && !app.download_paused && app.download.result &&
+            strcmp(app.download.result, "Download cancelled")) {
+            char line[256];
+            if (finished_well(&app.download)) {
+                snprintf(line, sizeof(line), tr("Готово: %.200s"), tr(app.active_transfer.name));
+                toast_show(TOAST_SUCCESS, line, NULL, NULL);
+            } else {
+                toast_show(TOAST_ERROR, tr_result(app.download.result), NULL, NULL);
+            }
+        }
         if (app.queue_count && !finished_update && !app.download.keep_queued)
             snprintf(app.notice, sizeof(app.notice), tr("Попереднє: %.170s"), tr_result(app.download.result));
     }

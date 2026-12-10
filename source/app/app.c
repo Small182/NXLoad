@@ -9,11 +9,13 @@ App app;
  * refactoring checks, plus DEF-1b's DownloadRequest.port_owner (64 bytes per
  * request; the queue file changed to NXLDQ003 and still reads NXLDQ002), plus
  * F1's FichierJob fields keep_queued, stage_archive, curl_code and message
- * (200 bytes; FichierJob is not saved, the queue file is unchanged). */
+ * (200 bytes; FichierJob is not saved, the queue file is unchanged), plus
+ * R4's SavedFile.bytes and the SD numbers in place of sd_status (+736 bytes on
+ * both: 96 x 8 for the sizes, -32 for the header fields; App is not saved). */
 #if defined(__SWITCH__)
-_Static_assert(sizeof(App) == 82526776, "App changed size");
+_Static_assert(sizeof(App) == 82527512, "App changed size");
 _Static_assert(sizeof(DownloadRequest) == 2560, "DownloadRequest changed size");
 #elif defined(__APPLE__) && defined(__aarch64__)
-_Static_assert(sizeof(App) == 82526296, "App changed size");
+_Static_assert(sizeof(App) == 82527032, "App changed size");
 _Static_assert(sizeof(DownloadRequest) == 2560, "DownloadRequest changed size");
 #endif

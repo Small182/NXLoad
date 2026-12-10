@@ -233,6 +233,12 @@ uint64_t shown_row_bytes(const DownloadRequest *row) {
         shown_busy = app.download_busy;
         shown_paused = app.download_paused;
     }
+    /* A queued row on the same partial files as «Зараз» grows with it while
+     * the download runs: show the transfer's own count, read without microSD. */
+    if (app.download_busy && transfer_stage() == 0 && !row->app_update && !row->unpack &&
+        !row->install_local && !strcmp(row->url, app.active_transfer.url) &&
+        !strcmp(row->id, app.active_transfer.id))
+        return atomic_load(&app.download.received);
     uint64_t key = row_key(row);
     for (size_t i = 0; i < shown_count; ++i)
         if (shown_bytes[i].key == key) return shown_bytes[i].bytes;

@@ -31,7 +31,8 @@ void format_bytes(char *out, size_t size, uint64_t bytes) {
 
 void format_speed(char *out, size_t size, double bytes_per_second) {
     if (bytes_per_second < 0) bytes_per_second = 0;
-    if (bytes_per_second >= 1e6) with_unit(out, size, bytes_per_second / 1e6, "МБ/с");
+    /* From 999.5 КБ/с up, «1,0 МБ/с»: never «1000 КБ/с». */
+    if (bytes_per_second >= 999.5e3) with_unit(out, size, bytes_per_second / 1e6, "МБ/с");
     else with_unit(out, size, bytes_per_second / 1e3, "КБ/с");
 }
 

@@ -139,7 +139,13 @@ const Dialog *exit_dialog(void) {
     static Dialog dialog;
     dialog = (Dialog){.kind = DIALOG_RISKY, .title = "Вийти з NXLoad?", .back = "Ні", .action = "Вийти"};
     size_t line = 0;
-    if (app.download_busy && transfer_stage() != 0) {
+    if (app.download_busy && app.active_transfer.app_update) {
+        /* R3 item 8: main.c at exit sets download.cancelled for this transfer
+         * too, and stage_update() then unlinks NXLoad.nro.new; the running
+         * NXLoad.nro is never touched. */
+        dialog.lines[line++] = "Оновлення NXLoad буде перервано.";
+        dialog.lines[line++] = "Поточна версія лишиться; оновлення можна почати знову.";
+    } else if (app.download_busy && transfer_stage() != 0) {
         dialog.lines[line++] = app.confirm_exit_installing ?
             "Встановлення буде перервано." : "Розпакування буде перервано.";
         dialog.lines[line++] = "Незавершену операцію не можна буде продовжити з цього місця.";

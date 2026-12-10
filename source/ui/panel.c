@@ -5,31 +5,48 @@
 #include <string.h>
 
 #include "language.h"
+#include "app/favorites.h"
 #include "app/power.h"
 #include "app/selection.h"
 #include "app/transfer_state.h"
+#include "app/update_flow.h"
+#include "app/view.h"
+#include "settings.h"
 #include "ui/dialog.h"
 #include "ui/draw.h"
 #include "ui/hints.h"
 #include "ui/input.h"
 #include "ui/input_dialogs.h"
 #include "ui/input_downloads.h"
+#include "ui/input_game.h"
 #include "ui/input_library.h"
 #include "ui/input_settings.h"
 #include "ui/toast.h"
 
+/* Design §2.6, only the actions the app already has, and every action the
+ * screen's footer offers for the focused item. Left out (R3 report):
+ * «Позначити все» on the game page (no marking there yet), «Хост рядка»,
+ * «Повторити перевірку джерел», «Вище» / «Нижче» (no such actions); A, B,
+ * L / R and ← / → of the footers (open, back, tabs: moves, not actions), and
+ * X «Позначити» on Downloads (marks the row under the panel; the panel has
+ * «Позначити все» and «Обернути позначки»). */
 enum item {
-    ITEM_SETTINGS, ITEM_FILTERS, ITEM_SEARCH,
-    ITEM_QUEUE_Y, ITEM_UNDO, ITEM_MARK_ALL, ITEM_INVERT,
+    ITEM_SETTINGS, ITEM_FILTERS, ITEM_SEARCH, ITEM_REFRESH, ITEM_DOWNLOADS,
+    ITEM_FAVORITE, ITEM_PAUSE, ITEM_QUEUE_Y, ITEM_UNDO, ITEM_MARK_ALL, ITEM_INVERT,
     ITEM_SAVED_A, ITEM_SAVED_Y, ITEM_SAVED_ZL,
-    ITEM_SCREEN_OFF, ITEM_EXIT,
+    ITEM_SCREEN_OFF, ITEM_UPDATE, ITEM_EXIT,
 };
 
-#define ITEMS 10
+#define ITEMS 14
 #define PANEL_LEFT 896
 #define PANEL_WIDTH 384
 #define ROW 64
-#define SECTION 40
+/* Section headers: 18 px text in a 30 px band. Nine rows end above the
+ * footer; a longer list (Збережені with the undo and «Оновити NXLoad»)
+ * scrolls to keep the focused row in view. */
+#define SECTION 30
+#define TOP 14
+#define FOOTER_Y (720 - 52)
 
 static bool open;
 static size_t focus;
@@ -52,17 +69,55 @@ static bool queue_side(void) {
     return app.queue_focus || !app.saved_count;
 }
 
+/* Y «Вибране» of the footer acts on a game: the catalog's focused one (not
+ * on the genre tabs), or the open game page. */
+static bool favorite_target(char key[CATALOG_TEXT]) {
+    if (app.screen == GAME) {
+        snprintf(key, CATALOG_TEXT, "%s", app.favorite_key);
+        return true;
+    }
+    if (app.screen != LIBRARY || !app.game_count || app.genre_focus) return false;
+    make_favorite_key(key, entry_title(&app.entries[app.rows[app.game_index]]));
+    return true;
+}
+
+/* A on the queue side, as the footer shows it: «Продовжити» or «Пауза». */
+static const char *pause_label(void) {
+    if (app.download_paused) return "Продовжити";
+    if (network_download_active() && !app.active_transfer.app_update) return "Пауза";
+    return NULL;
+}
+
+/* A newer NXLoad is known (a check found it and it was put aside with B),
+ * and it is neither offered, queued, downloading nor waiting to install. */
+static bool update_known(void) {
+    if (!app.update_check.build.id[0] || app.update_offered || app.update_checking || update_in_progress() ||
+        app.active_transfer.app_update)
+        return false;
+    for (size_t i = 0; i < app.queue_count; ++i)
+        if (app.queue[i].app_update) return false;
+    return true;
+}
+
 /* The items of the screen under the panel, in order; the section «NXLoad»
  * starts at *nxload. */
 static size_t items(enum item *list, size_t *nxload) {
     size_t n = 0;
     list[n++] = ITEM_SETTINGS;
+    char key[CATALOG_TEXT];
     if (app.screen == LIBRARY) {
         list[n++] = ITEM_FILTERS;
         list[n++] = ITEM_SEARCH;
+        if (favorite_target(key)) list[n++] = ITEM_FAVORITE;
+        list[n++] = ITEM_REFRESH;
+        list[n++] = ITEM_DOWNLOADS;
+    } else if (app.screen == GAME) {
+        list[n++] = ITEM_FAVORITE;
+        list[n++] = ITEM_DOWNLOADS;
     } else if (app.screen == DOWNLOADS && queue_side()) {
         /* Nothing waiting and nothing now: only the undo, if any. */
         bool rows = app.queue_count || now_present();
+        if (pause_label()) list[n++] = ITEM_PAUSE;
         if (rows) list[n++] = ITEM_QUEUE_Y;
         if (undo_count()) list[n++] = ITEM_UNDO;
         if (app.queue_count) {
@@ -73,28 +128,39 @@ static size_t items(enum item *list, size_t *nxload) {
         list[n++] = ITEM_SAVED_A;
         list[n++] = ITEM_SAVED_Y;
         list[n++] = ITEM_SAVED_ZL;
+        /* ZL opens DBI here, so the undo is reachable from the panel. */
+        if (undo_count()) list[n++] = ITEM_UNDO;
         list[n++] = ITEM_MARK_ALL;
         list[n++] = ITEM_INVERT;
     }
     *nxload = n;
     list[n++] = ITEM_SCREEN_OFF;
+    if (update_known()) list[n++] = ITEM_UPDATE;
     list[n++] = ITEM_EXIT;
     return n;
 }
 
 static const char *label(enum item item) {
+    char key[CATALOG_TEXT];
     switch (item) {
+    case ITEM_FAVORITE:
+        return favorite_target(key) && favorite_index(key) < app.favorites_count ? "Прибрати з вибраного" :
+                                                                                     "Додати до вибраного";
+    case ITEM_PAUSE: return pause_label() ? pause_label() : "Пауза";
     case ITEM_SETTINGS: return "Налаштування";
     case ITEM_FILTERS: return "Сортування й жанри";
     case ITEM_SEARCH: return "Пошук";
+    case ITEM_REFRESH: return "Оновити каталоги";
+    case ITEM_DOWNLOADS: return "Завантаження";
     case ITEM_QUEUE_Y: return "Скасувати / прибрати…";
     case ITEM_UNDO: return "Повернути прибране";
     case ITEM_MARK_ALL: return all_marked(queue_side()) ? "Зняти позначки" : "Позначити все";
     case ITEM_INVERT: return "Обернути позначки";
-    case ITEM_SAVED_A: return "Встановити / Розпакувати…";
+    case ITEM_SAVED_A: return "Встановити / розпакувати";
     case ITEM_SAVED_Y: return "Видалити з картки…";
     case ITEM_SAVED_ZL: return "Відкрити DBI…";
     case ITEM_SCREEN_OFF: return "Вимкнути екран";
+    case ITEM_UPDATE: return "Оновити NXLoad";
     case ITEM_EXIT: return "Вийти з NXLoad";
     }
     return "";
@@ -102,8 +168,12 @@ static const char *label(enum item item) {
 
 static const char *glyph(enum item item) {
     switch (item) {
-    case ITEM_FILTERS: case ITEM_UNDO: case ITEM_SAVED_ZL: return "ZL";
+    case ITEM_UNDO: return queue_side() ? "ZL" : NULL;  /* ZL is DBI on the saved side */
+    case ITEM_FILTERS: case ITEM_SAVED_ZL: return "ZL";
+    case ITEM_FAVORITE: return "Y";
+    case ITEM_PAUSE: return "A";
     case ITEM_SEARCH: return "X";
+    case ITEM_DOWNLOADS: return "ZR";
     case ITEM_QUEUE_Y: case ITEM_SAVED_Y: return "Y";
     case ITEM_MARK_ALL: return "ZR+X";
     case ITEM_SAVED_A: return "A";
@@ -121,10 +191,19 @@ void panel_show(void) {
     size_t nxload, count = items(list, &nxload);
     open = true;
     focus = 0;
-    if (toast_visible())
+    if (toast_undo_visible())
         for (size_t i = 0; i < count; ++i)
             if (list[i] == ITEM_UNDO) focus = i;
     focused = list[focus];
+    /* §2.6: the first three opens tell where the exit went (1.0.5.6 quit on
+     * «+»). No key glyph: B here closes the panel, so the toast names the
+     * item instead. The count is kept in the settings so a restart does not
+     * show it again. */
+    if (app.settings.exit_hint_shown < EXIT_HINT_SHOWS) {
+        ++app.settings.exit_hint_shown;
+        save_settings(&app.settings);
+        toast_show(TOAST_INFO, tr("Вихід з NXLoad — останній пункт панелі"), NULL, NULL);
+    }
 }
 
 void panel_close(void) {
@@ -138,12 +217,25 @@ static void act(enum item item) {
     case ITEM_SETTINGS: toggle_settings(); break;
     case ITEM_FILTERS: input_library(HidNpadButton_ZL); break;
     case ITEM_SEARCH: input_library(HidNpadButton_X); break;
+    case ITEM_REFRESH: refresh_catalogs(); break;
+    case ITEM_DOWNLOADS: open_downloads(); break;
+    case ITEM_FAVORITE:
+        if (app.screen == GAME) input_game(HidNpadButton_Y);
+        else input_library(HidNpadButton_Y);
+        break;
+    case ITEM_PAUSE: input_downloads(HidNpadButton_A); break;
     case ITEM_QUEUE_Y: case ITEM_SAVED_Y: input_downloads(HidNpadButton_Y); break;
-    case ITEM_UNDO: case ITEM_SAVED_ZL: input_downloads(HidNpadButton_ZL); break;
+    case ITEM_UNDO: downloads_undo(); break;
+    case ITEM_SAVED_ZL: input_downloads(HidNpadButton_ZL); break;
     case ITEM_SAVED_A: input_downloads(HidNpadButton_A); break;
     case ITEM_MARK_ALL: mark_all(queue); break;
     case ITEM_INVERT: invert_marks(queue); break;
     case ITEM_SCREEN_OFF: darken_download_screen(); break;
+    case ITEM_UPDATE:
+        /* The offer dialog of the known build again, as after the check. */
+        app.update_offered = true;
+        app.update_details_open = false;
+        break;
     case ITEM_EXIT: ask_exit(); break;
     }
 }
@@ -161,6 +253,12 @@ void input_panel(u64 buttons) {
     if (buttons & HidNpadButton_A) act(focused);
 }
 
+static int glyph_width(const char *key) {
+    if (!key) return 0;
+    if (!strcmp(key, "ZR+X")) return hint_glyph_width("ZR") + 6 + hint_glyph_width("X");
+    return hint_glyph_width(key);
+}
+
 void draw_panel(void) {
     enum item list[ITEMS];
     size_t nxload, count = items(list, &nxload);
@@ -170,20 +268,32 @@ void draw_panel(void) {
 
     const char *screen = app.screen == LIBRARY ? "Каталог" : app.screen == GAME ? "Гра" :
                          queue_side() ? "Черга" : "Збережені";
-    int x = PANEL_LEFT + 24, width = PANEL_WIDTH - 48, y = 32;
+    int x = PANEL_LEFT + 24, width = PANEL_WIDTH - 48;
+    /* A list longer than the room scrolls up just enough to show the focused
+     * row whole; a row or header not fully in the room is not drawn. */
+    int focus_bottom = TOP + SECTION + (int)(focus + 1) * ROW + (focus >= nxload ? SECTION : 0);
+    int room = FOOTER_Y - 4, y = TOP - SDL_max(0, focus_bottom - room);
     for (size_t i = 0; i < count; ++i) {
         if (i == 0 || i == nxload) {
-            if (i) y += 16;
-            text(app.small, i ? "NXLoad" : screen, x, y + 12, width, theme.text2);
+            if (y >= 0)
+                text(app.small, i ? "NXLoad" : screen, x, y + (SECTION - TTF_FontHeight(app.small)) / 2, width,
+                     theme.text2);
             y += SECTION;
+        }
+        if (y < 0 || y + ROW > room) {
+            y += ROW;
+            continue;
         }
         if (i == focus) {
             round_rect(x - 8, y + 4, width + 16, ROW - 8, 10, theme.surface2);
             focus_ring(x - 8, y + 4, width + 16, ROW - 8, 10);
         }
-        int middle = y + (ROW - TTF_FontHeight(app.normal)) / 2;
-        text(app.normal, label(list[i]), x + 12, middle, width - 100, i == focus ? theme.text : theme.text2);
         const char *key = glyph(list[i]);
+        int keys = glyph_width(key);
+        int middle = y + (ROW - TTF_FontHeight(app.normal)) / 2;
+        /* The label gets every pixel the glyph leaves: no label is cut. */
+        text(app.normal, label(list[i]), x + 12, middle, width - 12 - (keys ? keys + 12 : 0),
+             i == focus ? theme.text : theme.text2);
         if (key) {
             /* ZR+X: two badges, X on the right. */
             int right = x + width, top = y + (ROW - 30) / 2;
@@ -193,5 +303,5 @@ void draw_panel(void) {
         }
         y += ROW;
     }
-    draw_control_hints(app.normal, tr("A  Обрати    B  Закрити"), x, 720 - 60, width, theme.text2, HINTS_RIGHT);
+    draw_control_hints(app.normal, tr("A  Обрати    B  Закрити"), x, FOOTER_Y, width, theme.text2, HINTS_RIGHT);
 }

@@ -12,7 +12,6 @@ static const struct {
     const char *ukrainian;
     const char *english;
 } translations[] = {
-    {"  ·  ZL Повернути", "  ·  ZL Undo"},
     {" і ще %zu", " and %zu more"},
     {"%.1f ГіБ", "%.1f GiB"},
     {"%.1f МіБ", "%.1f MiB"},
@@ -94,8 +93,9 @@ static const struct {
     {"Вийти з NXLoad?", "Exit NXLoad?"},
     {"Вимкнено", "Off"},
     {"Вимкнути екран", "Turn off screen"},
+    {"Вихід з NXLoad — останній пункт панелі", "Exit NXLoad is the last item of this panel"},
     {"Встановити", "Install"},
-    {"Встановити / Розпакувати…", "Install / Unpack…"},
+    {"Встановити / розпакувати", "Install / unpack"},
     {"Встановлення", "Installing"},
     {"Встановлення буде перервано.", "Installation will be interrupted."},
     {"Встановлення на microSD · %.1f%% · %.1f / %.1f МіБ", "Installing to microSD · %.1f%% · %.1f / %.1f MiB"},
@@ -130,6 +130,7 @@ static const struct {
     {"Додавання файлів до папки switch…", "Moving files into the switch folder…"},
     {"Додай токен GitHub у switch/nxload/github-token.txt", "Save a GitHub token in switch/nxload/github-token.txt"},
     {"Додано до черги", "Added to the queue"},
+    {"Додати до вибраного", "Add to favorites"},
     {"Доступне оновлення", "Update available"},
     {"Доступне оновлення NXLoad", "NXLoad update available"},
     {"Дія з файлом", "File action"},
@@ -145,9 +146,11 @@ static const struct {
     {"Забагато перенаправлень до файлу", "Too many redirects for the file"},
     {"Забагато перенаправлень картки ROMsHQ", "Too many ROMsHQ page redirects"},
     {"Завантаження", "Downloads"},
+    {"Завантаження на паузі", "Download paused"},
     {"Завантаження оновлення NXLoad…", "Downloading the NXLoad update…"},
     {"Завантаження опису…", "Loading description…"},
     {"Завантаження перервано. Спробуй ще раз.", "Download interrupted. Try again."},
+    {"Завантаження скасовано", "Download cancelled"},
     {"Завантаження скриншота…", "Loading screenshot…"},
     {"Завантаження трейлера…", "Loading trailer…"},
     {"Завантажено %s з %s. Цю частину буде видалено з microSD.", "Downloaded %s of %s. This part will be deleted from microSD."},
@@ -256,9 +259,12 @@ static const struct {
     {"Обернути позначки", "Invert marks"},
     {"Обрати", "Select"},
     {"Огляд", "Overview"},
+    {"Оновити NXLoad", "Update NXLoad"},
+    {"Оновити каталоги", "Refresh catalogs"},
     {"Оновити каталоги зараз", "Refresh catalogs now"},
     {"Оновлення", "Update"},
     {"Оновлення NXLoad", "NXLoad Update"},
+    {"Оновлення NXLoad буде перервано.", "The NXLoad update will be interrupted."},
     {"Оновлення встановиться автоматично після завершення черги.", "The update installs automatically when the queue finishes."},
     {"Оновлення встановлено. Відкрий цей файл у Homebrew Menu:", "Update installed. Open this file from the Homebrew Menu:"},
     {"Оновлення каталогу не завершилося", "Catalog update did not finish"},
@@ -280,6 +286,7 @@ static const struct {
     {"Пакет неповний", "Incomplete package"},
     {"Пакет потребує дійсного квитка з сертифікатом", "This package requires a valid ticket with a certificate"},
     {"Пакет із такою назвою вже є або шлях недоступний", "A package with this name already exists, or the path is unavailable"},
+    {"Пауза", "Pause"},
     {"Перевищено допустимий розмір файлу на microSD", "The file exceeds the microSD file size limit"},
     {"Перевірити оновлення NXLoad", "Check for NXLoad updates"},
     {"Перевірка або завантаження NXLoad…", "Checking or downloading NXLoad…"},
@@ -290,6 +297,7 @@ static const struct {
     {"Перенаправлення на %.91s", "Redirected to %.91s"},
     {"Перенесення файлів порту", "Moving port files"},
     {"Платформер", "Platformers"},
+    {"Повернути", "Undo"},
     {"Повернути прибране", "Bring back removed"},
     {"Повернуто в чергу: %zu", "Back in the queue: %zu"},
     {"Позначено %zu", "Marked %zu"},
@@ -309,6 +317,7 @@ static const struct {
     {"Порт не встановлено: ці файли належать іншому порту або записані не NXLoad. Перемістіть або видаліть їх і спробуйте знову. Нічого не змінено.", "Port not installed: these files belong to another port or were not written by NXLoad. Move or delete them and try again. Nothing was changed."},
     {"Порти", "Ports"},
     {"Порядок     ‹  %s  ›", "Sort     ‹  %s  ›"},
+    {"Поточна версія лишиться; оновлення можна почати знову.", "The current version stays; you can start the update again."},
     {"Потрібне підписане посилання ROMsHQ /d/", "A signed ROMsHQ /d/ link is required"},
     {"Початкове сортування", "Default sorting"},
     {"Пошук", "Search"},
@@ -316,7 +325,9 @@ static const struct {
     {"Пошук ігор", "Find a game"},
     {"Прибрано з черги: %zu", "Removed from the queue: %zu"},
     {"Прибрано: %.150s", "Removed: %.150s"},
+    {"Прибрати з вибраного", "Remove from favorites"},
     {"Пригоди", "Adventure"},
+    {"Продовжити", "Resume"},
     {"Пізніше", "Later"},
     {"Після видалення вільно %s з %s", "Free after deleting: %s of %s"},
     {"Рейтинг · %u.%u / 10", "Rating · %u.%u / 10"},
@@ -420,6 +431,15 @@ static const struct {
 
 void set_english(bool enabled) {
     atomic_store(&english, enabled);
+}
+
+/* «Download cancelled» / «Download paused» are stored in English by the
+ * transfer code (queue.c, selection.c, fichier.c, update_flow.c,
+ * queue_file.c) and kept that way; only their drawn words are translated. */
+const char *tr_result(const char *text) {
+    if (text && !strcmp(text, "Download cancelled")) return tr("Завантаження скасовано");
+    if (text && !strcmp(text, "Download paused")) return tr("Завантаження на паузі");
+    return tr(text);
 }
 
 const char *tr(const char *text) {

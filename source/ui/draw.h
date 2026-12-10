@@ -44,6 +44,9 @@ void focus_box(int x, int y, int w, int h);
 void scrim(void);
 /* Draws the pending focus ring over everything; frame.c calls it last. */
 void draw_focus_ring(void);
+/* How many focus rings were drawn since the last call (README §3.1: one
+ * per frame); the desktop harness reads it at every present. */
+unsigned focus_rings_take(void);
 /* Inactive text: half way from ink to the colour under it (README §3.1). */
 SDL_Color dim(SDL_Color ink, SDL_Color under);
 void free_text_cache(void);

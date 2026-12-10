@@ -257,6 +257,10 @@ static void hint_badge(const char *key, int x, int y, int height, SDL_Color ink)
     }
 }
 
+int hint_glyph_width(const char *key) {
+    return hint_key(key) ? hint_badge_width(key, 30) : 0;
+}
+
 int draw_hint_glyph(const char *key, int right, int y, SDL_Color ink) {
     const int height = 30;
     if (!hint_key(key)) return 0;

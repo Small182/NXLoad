@@ -41,22 +41,31 @@ void input_downloads_dialog(u64 buttons) {
     }
 }
 
+/* ZL undoes only on the queue side of «Завантаження»; on the saved side it
+ * opens DBI, and elsewhere it is another key. */
+static bool undo_key_live(void) {
+    return app.screen == DOWNLOADS && (app.queue_focus || !app.saved_count);
+}
+
 static void queue_side_y(void) {
     char toast[256];
     if (queue_y(toast, sizeof(toast))) return;
-    if (toast[0]) toast_show(toast, true, 5000);
+    if (toast[0]) {
+        toast_show(TOAST_INFO, toast, "ZL", tr("Повернути"));
+        toast_key_when(undo_key_live);
+    }
     if (app.queue_index && app.queue_index >= app.queue_count) app.queue_index = app.queue_count ? app.queue_count - 1 : 0;
 }
 
-static void queue_side_zl(void) {
+void downloads_undo(void) {
     size_t restored = undo_restore();
     toast_clear();
     if (restored) {
         char line[96];
         snprintf(line, sizeof(line), tr("Повернуто в чергу: %zu"), restored);
-        toast_show(line, false, 3000);
+        toast_show(TOAST_SUCCESS, line, NULL, NULL);
     } else if (app.queue_count == DOWNLOAD_QUEUE_LIMIT) {
-        toast_show(tr("Черга заповнена"), false, 3000);
+        toast_show(TOAST_ERROR, tr("Черга заповнена"), NULL, NULL);
     }
 }
 
@@ -83,7 +92,7 @@ void input_downloads(u64 buttons) {
             queue_side_y();
         } else {
             char toast[96];
-            if (!saved_y(toast, sizeof(toast)) && toast[0]) toast_show(toast, false, 3000);
+            if (!saved_y(toast, sizeof(toast)) && toast[0]) toast_show(TOAST_ERROR, toast, NULL, NULL);
         }
         return;
     }
@@ -95,9 +104,9 @@ void input_downloads(u64 buttons) {
     }
     if (buttons & HidNpadButton_ZL) {
         if (queue_side) {
-            queue_side_zl();
+            downloads_undo();
         } else if (app.queue_count || app.download_busy) {
-            toast_show(tr("DBI відкриється, коли черга порожня"), false, 3000);
+            toast_show(TOAST_INFO, tr("DBI відкриється, коли черга порожня"), NULL, NULL);
         } else {
             offer_installer(app.saved[app.saved_index].file, NULL);
         }

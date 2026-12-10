@@ -163,8 +163,19 @@ static int corner_inset(int radius, int i) {
     return radius - (int)(SDL_sqrt((double)radius * radius - dy * dy) + 0.5);
 }
 
+/* Focus rings drawn since the last focus_rings_take(): every 3 px accent
+ * ring is one. */
+static unsigned focus_rings;
+
+unsigned focus_rings_take(void) {
+    unsigned n = focus_rings;
+    focus_rings = 0;
+    return n;
+}
+
 void ring(int x, int y, int w, int h, int radius, int thickness, SDL_Color color) {
     if (w <= 0 || h <= 0) return;
+    if (thickness == 3 && !memcmp(&color, &theme.accent, sizeof(color))) ++focus_rings;
     radius = SDL_min(radius, SDL_min(w, h) / 2);
     int inner_radius = SDL_max(0, radius - thickness);
     for (int row = 0; row < h; ++row) {

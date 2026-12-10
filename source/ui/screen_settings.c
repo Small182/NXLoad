@@ -34,8 +34,10 @@ void draw_settings(void) {
     size_t first = first_visible(app.settings_row, SETTINGS_VISIBLE);
     for (size_t i = first; i < SETTINGS_ROWS && i < first + SETTINGS_VISIBLE; ++i) {
         int y = SETTINGS_Y + (int)(i - first) * SETTINGS_STEP;
-        if (i == app.settings_row) focus_box(180, y, 920, 38);
-        else rect(180, y, 920, 38, theme.surface);
+        /* R3 item 6: a 32 px box in the 41 px pitch, so the ring (6 px out)
+         * keeps 3 px off both neighbours; the texts and the pitch stay. */
+        if (i == app.settings_row) focus_box(180, y + 3, 920, 32);
+        else rect(180, y + 3, 920, 32, theme.surface);
         text(app.normal, labels[i], 195, y + 9, 560, theme.text);
         if (*values[i])
             right_text(app.small, values[i], 755, y + 12, 330, i == app.settings_row ? theme.text : theme.text2);

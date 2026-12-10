@@ -35,6 +35,13 @@ typedef struct {
     char path[256];
     const char *url;
     bool resume_blocked;
+    // A temporary failure (network, busy server, microSD write): the item stays
+    // the paused active transfer with its .part; A resumes it, Y cancels it.
+    bool keep_queued;
+    // Set by the worker before it unpacks a downloaded file (keep_local_stage).
+    bool stage_archive;
+    int curl_code;     // the failing curl code, for the log and net_failure_classify
+    char message[192]; // a formatted result text; result may point here
     bool megaup;
     bool dlarchive;
     bool datanodes;

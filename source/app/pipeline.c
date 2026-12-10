@@ -1,11 +1,36 @@
 #include "pipeline.h"
 
+#include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "install.h"
 #include "port_ledger.h"
 #include "unpack.h"
+#include "net_failure.h"
+#include "language.h"
 #include "platform/log.h"
+
+#define LOCAL_FILE_MISSING_TEXT "Файлу %.150s більше немає в «Збережені»"
+#define INSTALL_NO_SPACE_TEXT "На microSD бракує місця для встановлення. Звільни місце · A — продовжити"
+
+/* An unpack or install step failed. An exit during it (pause_requested) or a
+   full card keeps the item queued as a local request (queue.c), so A resumes
+   it from the saved file; anything else is final. */
+static void stage_failed(FichierJob *job, const char *error) {
+    job->result = error;
+    if (atomic_load(&job->cancelled)) {
+        job->keep_queued = atomic_load(&job->pause_requested);
+    } else if (!strcmp(error, INSTALL_ERROR_NO_SPACE)) {
+        job->keep_queued = true;
+        job->result = INSTALL_NO_SPACE_TEXT;
+    } else if (!strcmp(error, NXLOAD_STORAGE_FULL)) {
+        job->keep_queued = true;
+        job->result = NET_TEXT_STORAGE;
+    }
+    if (job->keep_queued) log_error("local step kept in the queue: %s", error);
+}
 
 void download_worker(void *arg) {
     FichierJob *job = arg;
@@ -26,6 +51,15 @@ void download_worker(void *arg) {
             return;
         }
         path = job->path;
+    } else {
+        struct stat saved;
+        if (stat(path, &saved) || !S_ISREG(saved.st_mode)) {
+            const char *name = strrchr(path, '/');
+            snprintf(job->message, sizeof(job->message), tr(LOCAL_FILE_MISSING_TEXT), name ? name + 1 : path);
+            job->result = job->message;
+            log_error("saved file for the queued step is gone");
+            return;
+        }
     }
     // Archive and installation I/O share the console with the active game card.
     svcSetThreadPriority(threadGetCurHandle(), STORAGE_WORKER_PRIORITY);
@@ -33,10 +67,11 @@ void download_worker(void *arg) {
     bool archive_delete_failed = false, nsp_delete_failed = false, port_files_copied = false, xci_saved = false;
     bool port_files_kept = false;
     if (job->local_unpack || archive_name(path) || archive_signature(path)) {
+        job->stage_archive = true; // read by the main thread once unpacking is set
         UnpackedPackages packages = {0};
         const char *error = unpack_archive(job, path, NXLOAD_DOWNLOAD_DIR, &packages);
         if (error) {
-            job->result = error;
+            stage_failed(job, error);
             return;
         }
         if (!job->install_after_download) {
@@ -59,7 +94,7 @@ void download_worker(void *arg) {
             xci_saved |= formats[i] == INSTALL_XCI;
             error = install_package(job, packages.paths[i], formats[i]);
             if (error) {
-                job->result = error;
+                stage_failed(job, error);
                 return;
             }
         }
@@ -79,7 +114,7 @@ void download_worker(void *arg) {
         }
         const char *error = install_package(job, path, format);
         if (error) {
-            job->result = error;
+            stage_failed(job, error);
             return;
         }
         xci_saved = format == INSTALL_XCI;

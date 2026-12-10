@@ -115,22 +115,45 @@ void choose_transfer(const DownloadRequest *request) {
     app.choose_download = true;
 }
 
+void keep_local_stage(void) {
+    DownloadRequest *request = &app.active_transfer;
+    FichierJob *job = &app.download;
+    if (request->app_update || request->unpack || request->install_local) return;
+    // The worker sets a stage flag only after the file is saved under job->path
+    // (pipeline.c returns before any stage otherwise), so the flag is the proof:
+    // job->result may already hold the stage's error. The atomic load orders the
+    // reads of path and stage_archive after it.
+    if (!atomic_load(&job->unpacking) && !atomic_load(&job->installing)) return;
+    if (!job->path[0]) return;
+    snprintf(request->url, sizeof(request->url), "%s", job->path);
+    request->id[0] = 0;
+    request->source = 0;
+    request->unpack = job->stage_archive;
+    request->install_local = !job->stage_archive;
+    // name, install_after_download, homebrew_port and port_owner stay. The
+    // worker no longer reads job->url or job->dlarchive_id at this stage.
+    if (!save_download_queue()) strcpy(app.notice, "Не вдалося зберегти чергу завантажень");
+}
+
 void finish_download(void) {
+    if (app.download_busy) keep_local_stage();
     if (app.download_busy && R_SUCCEEDED(waitSingle(waiterForThread(&app.download_thread), 0))) {
         threadWaitForExit(&app.download_thread);
         threadClose(&app.download_thread);
+        // A stage that started after the check above and has already ended.
+        keep_local_stage();
         app.download_busy = false;
         app.download_finished = true;
         // If the operation has already finished, there is nothing left to interrupt.
         app.confirm_exit = false;
         bool finished_update = app.active_transfer.app_update;
         app.download_paused = (atomic_load(&app.download.pause_requested) ||
-                               app.download.resume_blocked) &&
+                               app.download.resume_blocked || app.download.keep_queued) &&
                               !app.active_transfer.app_update;
         app.header_status_at = 0;
         if (app.download_paused) {
             app.speed = 0;
-            if (atomic_load(&app.download.pause_requested))
+            if (atomic_load(&app.download.pause_requested) && !app.download.keep_queued)
                 app.download.result = "Download paused";
         }
         if (take_drop_on_stop() && app.download_paused) {
@@ -157,7 +180,7 @@ void finish_download(void) {
         if (app.download.dbi_file[0] && !atomic_load(&app.download.cancelled))
             offer_installer(app.download.dbi_file, app.download.result);
         refresh_saved();
-        if (app.queue_count && !finished_update)
+        if (app.queue_count && !finished_update && !app.download.keep_queued)
             snprintf(app.notice, sizeof(app.notice), tr("Попереднє: %.170s"), tr_result(app.download.result));
     }
 }

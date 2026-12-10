@@ -1,6 +1,8 @@
 #define _GNU_SOURCE
 #include "fichier.h"
 #include "range.h"
+#include "net_failure.h"
+#include "platform/log.h"
 #include "storage.h"
 #include "language.h"
 #include "json.h"
@@ -50,6 +52,7 @@ typedef struct {
     char *write_buffer;
     char partial[256];
     const char *error;
+    bool sd_error; // error is a failed microSD write: the item stays queued
 } Transfer;
 
 static bool in_domain(const char *host, const char *domain) {
@@ -236,6 +239,12 @@ static size_t on_header(char *data, size_t size, size_t count, void *arg) {
 }
 
 
+#define DESTINATION_EXISTS_TEXT "%.150s уже є в «Збережені». Встанови або видали його там"
+#define RESUME_REFUSED_TEXT "Сервер не підтримує відновлення. A — спробувати ще раз · Y — скасувати й видалити завантажене"
+#define RESUME_CHECK_TEXT "Хостинг вимагає перевірку в браузері. A — спробувати ще раз · Y — скасувати й видалити завантажене"
+#define RESUME_NOT_RETURNED_TEXT "Хостинг не повернув файл. A — спробувати ще раз · Y — скасувати й видалити завантажене"
+#define RESUME_UNVERIFIED_TEXT "Не вдалося перевірити збережені блоки. A — спробувати ще раз · Y — скасувати й видалити завантажене"
+
 static bool open_partial(Transfer *t, bool buffered) {
     const char *fallback = t->job->romshq ? "romshq-download.bin" :
         t->job->datanodes ? "datanodes-download.bin" :
@@ -254,7 +263,9 @@ static bool open_partial(Transfer *t, bool buffered) {
     fichier_partial_path(t->partial, t->job->url, t->job->dlarchive_id ? t->job->dlarchive_id : t->job->romshq_id);
     struct stat info;
     if (!stat(t->job->path, &info)) {
-        t->error = "Destination file already exists";
+        // Never overwrite or install a file whose completeness is unknown.
+        snprintf(t->job->message, sizeof(t->job->message), tr(DESTINATION_EXISTS_TEXT), name);
+        t->error = t->job->message;
         return false;
     }
 
@@ -277,6 +288,7 @@ static bool open_partial(Transfer *t, bool buffered) {
     }
     if (fd < 0) {
         t->error = nxload_storage_error(errno, "Не вдалося відкрити тимчасовий файл на microSD");
+        t->sd_error = true;
         return false;
     }
     t->file = fdopen(fd, "wb");
@@ -294,6 +306,49 @@ static bool open_partial(Transfer *t, bool buffered) {
     return true;
 }
 
+/* A temporary failure: the item stays the paused active transfer with its
+   .part and journal (net_failure.h). The curl text goes to the log only. */
+static void keep_failure(FichierJob *job, int code, long http, bool sd_write) {
+    NetFailure failure = net_failure_classify(code, http, sd_write, job->message, sizeof(job->message));
+    job->keep_queued = true;
+    job->curl_code = code;
+    job->http = http;
+    if (!failure.text) failure.text = NET_TEXT_NETWORK;
+    if (!sd_write && !atomic_load(&job->received) &&
+        (!strcmp(failure.text, NET_TEXT_NETWORK) || !strcmp(failure.text, NET_TEXT_SERVER))) {
+        // Nothing was saved yet: do not promise kept progress.
+        char partial[256];
+        struct stat saved;
+        fichier_partial_path(partial, job->url, job->dlarchive_id ? job->dlarchive_id : job->romshq_id);
+        if (stat(partial, &saved) || saved.st_size <= 0)
+            failure.text = !strcmp(failure.text, NET_TEXT_NETWORK) ? NET_TEXT_NETWORK_NONE :
+                                                                     NET_TEXT_SERVER_NONE;
+    }
+    job->result = http == 429 && job->dlarchive ?
+        "DLArchive обмежив кількість запитів · A — повторити" : failure.text;
+    log_error("download kept in the queue: curl %d (%s), HTTP %ld%s", code,
+              curl_easy_strerror((CURLcode)code), http, sd_write ? ", microSD write" : "");
+}
+
+static bool temporary_http(long status) {
+    return status == 408 || status == 429 || (status >= 500 && status < 600);
+}
+
+/* Classify a failure: keep the item (true) or set a final text (false). A
+   final HTTP answer leaves job->result alone for the caller's own text. */
+static bool classify_failure(FichierJob *job, int code, long http, bool sd_write) {
+    NetFailure failure = net_failure_classify(code, http, sd_write, job->message, sizeof(job->message));
+    if (net_failure_keep(failure)) {
+        keep_failure(job, code, http, sd_write);
+        return true;
+    }
+    if (code != CURLE_OK)
+        log_error("download failed: curl %d (%s), HTTP %ld", code,
+                  curl_easy_strerror((CURLcode)code), http);
+    if (failure.text) job->result = failure.text;
+    return false;
+}
+
 static bool parallel_download(Transfer *t, const char *url, const char *referer) {
     FichierJob *job = t->job;
     const RangeSource source = { url, referer, "romfs:/cacert.pem" };
@@ -304,15 +359,34 @@ static bool parallel_download(Transfer *t, const char *url, const char *referer)
     struct stat pending;
     bool had_partial = !stat(partial, &pending) && pending.st_size > 0;
     if (!range_probe(&source, job, &info)) {
-        if (had_partial) {
+        if (atomic_load(&job->cancelled)) return true;
+        bool temporary = net_failure_keep(net_failure_classify(info.curl_code, info.status,
+                                                               false, NULL, 0));
+        if (had_partial && !temporary && info.status >= 400) {
+            log_error("resume probe refused: HTTP %ld", info.status);
+            if (info.status == 404 || info.status == 410 || info.status == 416) {
+                // The host says the file is gone or changed: the saved blocks
+                // cannot be resumed, so the item leaves and its partial goes.
+                fichier_discard_partial(job->url, job->dlarchive_id ? job->dlarchive_id : job->romshq_id);
+                job->result = "Хостинг не повернув файл";
+                return true;
+            }
+            // Any other refusal (a challenge, an expired session) may pass:
+            // keep the partial and its journal, the user decides with A or Y.
             job->resume_blocked = true;
-            job->result = "Сервер не підтримує відновлення. Y — скасувати.";
+            job->result = info.status == 403 ? RESUME_CHECK_TEXT : RESUME_NOT_RETURNED_TEXT;
             return true;
         }
-        if (info.status != 429) return false;
-        job->http = info.status;
-        job->result = job->dlarchive ? "DLArchive обмежив кількість запитів" :
-                                        "Файловий сервер обмежив кількість запитів";
+        if (had_partial && !temporary) {
+            // The server answered and refused byte ranges.
+            job->resume_blocked = true;
+            job->result = RESUME_REFUSED_TEXT;
+            return true;
+        }
+        // Without a partial, only a rate limit stops here; other failures
+        // fall back to the single GET, which classifies its own failure.
+        if (!had_partial && info.status != 429) return false;
+        keep_failure(job, info.curl_code, info.status, false);
         return true;
     }
     t->expected = info.length;
@@ -339,17 +413,20 @@ static bool parallel_download(Transfer *t, const char *url, const char *referer)
         fichier_discard_partial(job->url, job->dlarchive_id ? job->dlarchive_id : job->romshq_id);
     if (atomic_load(&job->cancelled)) return true;
     if (result == RANGE_SD_ERROR || !closed) {
-        job->result = "SD write failed (space or file size limit)";
+        keep_failure(job, CURLE_OK, 0, true);
         return true;
     }
     if (result == RANGE_RATE_LIMIT) {
-        job->result = job->dlarchive ? "DLArchive обмежив кількість запитів" :
-                                        "Файловий сервер обмежив кількість запитів";
+        keep_failure(job, CURLE_OK, 429, false);
+        return true;
+    }
+    if (result == RANGE_NETWORK) {
+        keep_failure(job, job->curl_code, job->http, false);
         return true;
     }
     if (result == RANGE_INTERRUPTED || (result == RANGE_RETRY_SINGLE && had_partial)) {
         job->resume_blocked = true;
-        job->result = "Не вдалося перевірити збережені блоки. Y — скасувати.";
+        job->result = RESUME_UNVERIFIED_TEXT;
         return true;
     }
     if (result == RANGE_RETRY_SINGLE) {
@@ -386,7 +463,10 @@ static size_t on_body(char *data, size_t size, size_t count, void *arg) {
         size_t written = fwrite(data, 1, n, t->file);
         atomic_fetch_add(&t->job->received, written);
         atomic_fetch_add(&t->job->transferred, written);
-        if (written != n) t->error = nxload_storage_error(errno, "Помилка запису на microSD");
+        if (written != n) {
+            t->error = nxload_storage_error(errno, "Помилка запису на microSD");
+            t->sd_error = true;
+        }
         return written;
     }
     if (n > HTML_CAPACITY - t->length) {
@@ -637,8 +717,8 @@ static bool resolve_dlarchive(CURL *curl, Transfer *t, char out[URL_CAPACITY]) {
     curl_easy_setopt(curl, CURLOPT_HTTPHEADER, NULL);
     curl_slist_free_all(headers);
 
-    if (code != CURLE_OK) {
-        job->result = curl_easy_strerror(code);
+    if (code != CURLE_OK || temporary_http(job->api_http)) {
+        classify_failure(job, code, job->api_http, false);
         return false;
     }
     if (job->api_http != 200 || t->challenge) {
@@ -719,8 +799,8 @@ static bool fetch_romshq_card(CURL *curl, Transfer *t, char page[URL_CAPACITY]) 
             t->job->result = "ROMsHQ вимагає перевірку в браузері";
             return false;
         }
-        if (code != CURLE_OK) {
-            t->job->result = curl_easy_strerror(code);
+        if (code != CURLE_OK || temporary_http(t->status)) {
+            classify_failure(t->job, code, t->status, false);
             return false;
         }
         if (t->status < 300 || t->status >= 400) {
@@ -911,7 +991,7 @@ void fichier_download(FichierJob *job) {
             if (parallel_download(&t, url, referrer) || atomic_load(&job->cancelled))
                 goto done;
             job->resume_blocked = true;
-            job->result = "Сервер не підтримує відновлення. Y — скасувати.";
+            job->result = RESUME_REFUSED_TEXT;
             goto done;
         }
         if (t.file) {
@@ -919,8 +999,10 @@ void fichier_download(FichierJob *job) {
             curl_easy_getinfo(curl, CURLINFO_SPEED_DOWNLOAD_T, &speed);
             job->avg_speed = speed > 0 ? (uint64_t)speed : 0;
             bool closed = fclose(t.file) == 0;
-            if (!closed && !t.error)
+            if (!closed && !t.error) {
                 t.error = nxload_storage_error(errno, "Не вдалося зберегти файл на microSD");
+                t.sd_error = true;
+            }
             t.file = NULL;
             free(t.write_buffer);
             t.write_buffer = NULL;
@@ -934,11 +1016,18 @@ void fichier_download(FichierJob *job) {
             }
             if (atomic_load(&job->cancelled) && !atomic_load(&job->pause_requested))
                 fichier_discard_partial(job->url, job->dlarchive_id ? job->dlarchive_id : job->romshq_id);
-            job->result = t.error ? t.error : curl_easy_strerror(code);
+            if (atomic_load(&job->cancelled)) goto done;
+            if (t.sd_error) keep_failure(job, code, t.status, true);
+            else if (t.error) job->result = t.error;
+            else classify_failure(job, code, t.status, false);
             goto done;
         }
         if (code != CURLE_OK || t.error) {
-            if (job->dlarchive && (code == CURLE_PEER_FAILED_VERIFICATION ||
+            if (t.sd_error) {
+                keep_failure(job, code, t.status, true);
+            } else if (!t.error && classify_failure(job, code, t.status, false)) {
+                // kept in the queue; classify_failure set the text
+            } else if (job->dlarchive && (code == CURLE_PEER_FAILED_VERIFICATION ||
                 code == CURLE_SSL_CACERT_BADFILE || code == CURLE_SSL_CONNECT_ERROR)) {
                 long verify = 0;
                 curl_easy_getinfo(curl, CURLINFO_SSL_VERIFYRESULT, &verify);
@@ -955,9 +1044,14 @@ void fichier_download(FichierJob *job) {
                     job->result = "Не вдалося завантажити довірені сертифікати";
                 else
                     job->result = "Не вдалося встановити захищене з’єднання";
-            } else {
-                job->result = t.error ? t.error : curl_easy_strerror(code);
+            } else if (t.error) {
+                job->result = t.error;
             }
+            goto done;
+        }
+        if (temporary_http(t.status)) {
+            // The host is busy or down for now: keep the item for A.
+            keep_failure(job, CURLE_OK, t.status, false);
             goto done;
         }
         if (job->dlarchive) {
@@ -1070,6 +1164,8 @@ void fichier_download(FichierJob *job) {
     }
 
 done:
+    // Y during a kept failure is still a cancel: the item must not stay paused.
+    if (atomic_load(&job->cancelled) && !atomic_load(&job->pause_requested)) job->keep_queued = false;
     if (atomic_load(&job->cancelled)) job->result =
         atomic_load(&job->pause_requested) ? "Download paused" : "Download cancelled";
     curl_easy_cleanup(curl);

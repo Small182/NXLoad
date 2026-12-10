@@ -411,13 +411,17 @@ static void stop(Session *s) {
         threadClose(&app.catalog_thread[source]);
     }
     if (app.download_busy) {
-        if (!app.active_transfer.app_update && network_download_active())
+        // A network download pauses; an unpack or install step is stopped and
+        // kept as the local request keep_local_stage() made (D17).
+        bool network = network_download_active();
+        if (!app.active_transfer.app_update)
             atomic_store(&app.download.pause_requested, true);
         atomic_store(&app.download.cancelled, true);
         wait_for_thread(&app.download_thread);
         threadClose(&app.download_thread);
-        app.download_paused = (atomic_load(&app.download.pause_requested) ||
-                               app.download.resume_blocked) &&
+        keep_local_stage();
+        app.download_paused = ((network && atomic_load(&app.download.pause_requested)) ||
+                               app.download.resume_blocked || app.download.keep_queued) &&
                               !app.active_transfer.app_update;
         app.download_busy = false;
     }

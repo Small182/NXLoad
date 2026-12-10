@@ -21,6 +21,7 @@ static const struct {
     {"%s  ·  API HTTP %ld  ·  Файл HTTP %ld", "%s  ·  API HTTP %ld  ·  File HTTP %ld"},
     {"%sЗайнятий файл залишиться: %zu.", "%sIn use, kept: %zu."},
     {"+  Опції", "+  Options"},
+    {"< 1 хв", "< 1 min"},
     {"A  Встановити / розпакувати", "A  Install / unpack"},
     {"A  Відкрити    B  Вийти    X  Пошук    Y  Вибране    ZL  Фільтри    L / R  Вкладки    ZR  Завантаження    +  Опції", "A  Open    B  Exit    X  Search    Y  Favorites    ZL  Filters    L / R  Tabs    ZR  Downloads    +  Options"},
     {"A  Відкрити    B  На початок    X  Пошук    Y  Вибране    ZL  Фільтри    L / R  Вкладки    ZR  Завантаження    +  Опції", "A  Open    B  First cover    X  Search    Y  Favorites    ZL  Filters    L / R  Tabs    ZR  Downloads    +  Options"},
@@ -64,11 +65,13 @@ static const struct {
     {"Інше", "Other"},
     {"Англійський оригінал", "English original"},
     {"Аркада", "Arcade"},
+    {"Архів", "Archive"},
     {"Архів пошкоджений, неповний або захищений", "The archive is corrupt, incomplete, or protected"},
     {"Архів пошкоджений, неповний або потребує іншого тому", "The archive is corrupt, incomplete, or needs another volume"},
     {"Архів розпаковано й видалено", "Archive extracted · archive deleted"},
     {"Архів розпаковано й збережено", "Archive extracted · archive kept"},
     {"Архів розпаковано. Для NSZ і XCZ використовуй DBI.", "Archive extracted. Use DBI for NSZ and XCZ."},
+    {"Б", "B"},
     {"Базова гра", "Base game"},
     {"Бракує місця на microSD", "Not enough space on the microSD card"},
     {"Бракує пам’яті для встановлення", "Not enough memory for installation"},
@@ -111,6 +114,7 @@ static const struct {
     {"Відкрити DBI", "Open DBI"},
     {"Відкрити DBI…", "Open DBI…"},
     {"Відкрити встановлювач DBI?", "Open the DBI installer?"},
+    {"ГБ", "GB"},
     {"Галерея Nintendo Life недоступна · HTTP %ld", "Nintendo Life gallery unavailable · HTTP %ld"},
     {"Головоломки", "Puzzles"},
     {"Гонки", "Racing"},
@@ -168,6 +172,8 @@ static const struct {
     {"Збірка %" PRIu64 " · %.8s", "Build %" PRIu64 " · %.8s"},
     {"Знайдено: %zu", "Results: %zu"},
     {"Зняти позначки", "Clear marks"},
+    {"КБ", "KB"},
+    {"КБ/с", "KB/s"},
     {"Картка ROMsHQ недоступна", "ROMsHQ game page unavailable"},
     {"Каталог", "Catalog"},
     {"Каталог · немає ігор на сторінці %u", "Catalog · no games on page %u"},
@@ -177,6 +183,8 @@ static const struct {
     {"Квиток не відповідає правам пакета або має інший формат", "The ticket does not match the package rights or format"},
     {"Контрольна сума NCA не збігається", "NCA checksum mismatch"},
     {"Контрольна сума збірки не збігається", "The build checksum does not match"},
+    {"МБ", "MB"},
+    {"МБ/с", "MB/s"},
     {"Медіа", "Media"},
     {"Мова", "Language"},
     {"Музика", "Music"},
@@ -438,10 +446,16 @@ static const struct {
     {"↑ / ↓  Прокрутити", "↑ / ↓  Scroll"},
     {"↑ / ↓  Читати опис", "↑ / ↓  Scroll description"},
     {"↓ + Встановити · %.145s", "↓ + Install · %.145s"},
+    {"≈ %u год %u хв", "≈ %u h %u min"},
+    {"≈ %u хв", "≈ %u min"},
 };
 
 void set_english(bool enabled) {
     atomic_store(&english, enabled);
+}
+
+bool language_english(void) {
+    return atomic_load(&english);
 }
 
 /* «Download cancelled» / «Download paused» are stored in English by the

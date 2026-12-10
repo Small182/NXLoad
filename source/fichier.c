@@ -339,8 +339,9 @@ static void keep_failure(FichierJob *job, int code, long http, bool sd_write) {
     job->keep_queued = true;
     job->curl_code = code;
     job->http = http;
+    if (!failure.text) failure.text = NET_TEXT_NETWORK;
     job->result = http == 429 && job->dlarchive ?
-        "DLArchive обмежив кількість запитів" : failure.text;
+        "DLArchive обмежив кількість запитів · A — повторити" : failure.text;
     log_error("download kept in the queue: curl %d (%s), HTTP %ld%s", code,
               curl_easy_strerror((CURLcode)code), http, sd_write ? ", microSD write" : "");
 }
@@ -1173,6 +1174,8 @@ void fichier_download(FichierJob *job) {
     }
 
 done:
+    // Y during a kept failure is still a cancel: the item must not stay paused.
+    if (atomic_load(&job->cancelled) && !atomic_load(&job->pause_requested)) job->keep_queued = false;
     if (atomic_load(&job->cancelled)) job->result =
         atomic_load(&job->pause_requested) ? "Download paused" : "Download cancelled";
     curl_easy_cleanup(curl);

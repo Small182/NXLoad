@@ -137,6 +137,8 @@ void finish_download(void) {
     if (app.download_busy && R_SUCCEEDED(waitSingle(waiterForThread(&app.download_thread), 0))) {
         threadWaitForExit(&app.download_thread);
         threadClose(&app.download_thread);
+        // A stage that started after the check above and has already ended.
+        keep_local_stage();
         app.download_busy = false;
         app.download_finished = true;
         // If the operation has already finished, there is nothing left to interrupt.

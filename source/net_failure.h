@@ -28,7 +28,7 @@ typedef struct {
 #define NET_TEXT_NETWORK "Збій мережі. Завантажене збережено · A — повторити"
 #define NET_TEXT_SERVER "Сервер тимчасово недоступний. Завантажене збережено · A — повторити"
 #define NET_TEXT_STORAGE "Не вдалося записати на microSD. Звільни місце або перевір картку · A — продовжити"
-#define NET_TEXT_RATE_LIMIT "Файловий сервер обмежив кількість запитів"
+#define NET_TEXT_RATE_LIMIT "Файловий сервер обмежив кількість запитів · A — повторити"
 #define NET_TEXT_UNMAPPED "Помилка мережі (код %d)"
 
 /*

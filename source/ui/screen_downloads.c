@@ -100,22 +100,31 @@ static const char *cut_middle(TTF_Font *font, const char *label, int width) {
     char *out = cache[slot].out;
     cache[slot].font = font;
     cache[slot].width = width;
-    snprintf(cache[slot].label, sizeof(cache[slot].label), "%s", label);
-    snprintf(out, sizeof(cache[slot].out), "%s", source);
+    /* Plain copies, not snprintf: label and out share the cache and gcc
+     * (-Wrestrict, -Wformat-truncation) cannot see they never overlap. */
+    size_t length = strlen(label);
+    if (length >= sizeof(cache[slot].label)) length = sizeof(cache[slot].label) - 1;
+    memcpy(cache[slot].label, label, length);
+    cache[slot].label[length] = '\0';
+    memcpy(out, source, length + 1);
     if (width_of(font, out) <= width) return out;
     /* The start of every character, so a cut never splits one. */
-    size_t starts[257], count = 0, length = strlen(source);
+    size_t starts[257], count = 0;
     for (size_t i = 0; i < length; ++i)
         if ((source[i] & 0xc0) != 0x80) starts[count++] = i;
     starts[count] = length;
     /* Keep a head and a slightly longer tail, fewer characters each try. */
     for (size_t keep = count - 1; keep > 1; --keep) {
         size_t tail = keep / 2 + keep / 6, head = keep - tail;
-        snprintf(out, sizeof(cache[slot].out), "%.*s...%s", (int)starts[head], source,
-                 source + starts[count - tail]);
+        size_t front = starts[head], back = length - starts[count - tail];
+        if (front + 3 + back >= sizeof(cache[slot].out)) continue;
+        memcpy(out, source, front);
+        memcpy(out + front, "...", 3);
+        memcpy(out + front + 3, source + starts[count - tail], back);
+        out[front + 3 + back] = '\0';
         if (width_of(font, out) <= width) return out;
     }
-    snprintf(out, sizeof(cache[slot].out), "...");
+    memcpy(out, "...", 4);
     return out;
 }
 
@@ -137,8 +146,13 @@ static bool network_row(const DownloadRequest *row) {
 static void row_format(const DownloadRequest *row, FileName *name) {
     char file[256];
     const char *slash = strrchr(row->url, '/');
-    snprintf(file, sizeof(file), "%s", slash ? slash + 1 : row->url);
-    file[strcspn(file, "?#")] = 0;
+    const char *start = slash ? slash + 1 : row->url;
+    /* Only the name before «?» or «#», cut to the buffer: a bounded copy,
+     * so gcc sees no truncated %s (-Wformat-truncation). */
+    size_t length = strcspn(start, "?#");
+    if (length >= sizeof(file)) length = sizeof(file) - 1;
+    memcpy(file, start, length);
+    file[length] = '\0';
     parse_file_name(file, name);
     if (!name->format[0]) parse_file_name(row->name, name);
 }

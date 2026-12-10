@@ -66,7 +66,7 @@ void start_saved(const char *file, bool unpack) {
 void offer_installer(const char *filename, const char *reason) {
     if (app.confirm_install) return;
     snprintf(app.installer_file, sizeof(app.installer_file), "%s", filename);
-    snprintf(app.installer_reason, sizeof(app.installer_reason), "%s", reason ? tr(reason) : "");
+    snprintf(app.installer_reason, sizeof(app.installer_reason), "%s", reason ? tr_result(reason) : "");
     app.installer_error = NULL;
     app.confirm_install = true;
 }

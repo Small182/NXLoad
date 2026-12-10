@@ -89,7 +89,7 @@ void respond_to_update(bool install) {
         start_active_transfer();
         if (!app.download_busy) {
             snprintf(app.update_notice, sizeof(app.update_notice), "%s",
-                     tr(app.download.result));
+                     tr_result(app.download.result));
             restore_update_parked_download();
             save_download_queue();
             snprintf(app.notice, sizeof(app.notice), "%s", app.update_notice);

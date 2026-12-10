@@ -144,7 +144,7 @@ void finish_download(void) {
             strcpy(app.staged_update_sha, app.active_transfer.update.sha);
         }
         if (app.active_transfer.app_update) {
-            snprintf(app.update_notice, sizeof(app.update_notice), "%s", tr(app.download.result));
+            snprintf(app.update_notice, sizeof(app.update_notice), "%s", tr_result(app.download.result));
             if (app.update_parked_download) {
                 const bool failed = !app.download.update_staged;
                 restore_update_parked_download();
@@ -158,6 +158,6 @@ void finish_download(void) {
             offer_installer(app.download.dbi_file, app.download.result);
         refresh_saved();
         if (app.queue_count && !finished_update)
-            snprintf(app.notice, sizeof(app.notice), tr("Попереднє: %.170s"), tr(app.download.result));
+            snprintf(app.notice, sizeof(app.notice), tr("Попереднє: %.170s"), tr_result(app.download.result));
     }
 }

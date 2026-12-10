@@ -62,7 +62,7 @@ void draw_downloads(void) {
         }
         if (app.download_paused) {
             if (app.download.resume_blocked)
-                snprintf(line, sizeof(line), "%s", tr(app.download.result));
+                snprintf(line, sizeof(line), "%s", tr_result(app.download.result));
             else if (total)
                 snprintf(line, sizeof(line), tr("На паузі · %.1f%% · %.1f / %.1f МіБ"),
                          percent, have / 1048576.0, total / 1048576.0);
@@ -88,10 +88,10 @@ void draw_downloads(void) {
                      have / 1048576.0, app.download.avg_speed / 1048576.0);
         } else if (atomic_load(&app.download.installing) || atomic_load(&app.download.unpacking) ||
                    app.active_transfer.install_local || app.active_transfer.install_after_download || app.active_transfer.app_update) {
-            snprintf(line, sizeof(line), "%s", tr(app.download.result));
+            snprintf(line, sizeof(line), "%s", tr_result(app.download.result));
         } else {
             snprintf(line, sizeof(line), tr("%s  ·  API HTTP %ld  ·  Файл HTTP %ld"),
-                     tr(app.download.result), app.download.api_http, app.download.http);
+                     tr_result(app.download.result), app.download.api_http, app.download.http);
         }
         /* Accent text only on background or surface; the raised card takes text. */
         SDL_Color status = card ? theme.text : theme.accent;
@@ -141,5 +141,7 @@ void draw_downloads(void) {
     if (!app.saved_count) text(app.small, "Поки немає збережених файлів", 66, 342, 550, theme.text2);
     if (!app.queue_count) text(app.small, "Черга порожня", 677, 342, 535, theme.text2);
     const char *notice = SDL_GetTicks64() < app.deleted_until ? "Файл видалено" : app.notice;
-    text(app.small, notice, 66, 608, toast_visible() ? 640 : 1148, theme.text2);
+    /* The notice stops before the toast stack (§2.11), as before at 640. */
+    int notice_width = toast_visible() ? SDL_min(1148, toast_left(TOAST_RIGHT) - 66 - 18) : 1148;
+    text(app.small, notice, 66, 608, notice_width, theme.text2);
 }

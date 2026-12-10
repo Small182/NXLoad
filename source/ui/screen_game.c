@@ -15,6 +15,7 @@
 #include "ui/draw.h"
 #include "ui/hints.h"
 #include "ui/widgets.h"
+#include "ui/toast.h"
 
 static void fit_cover(SDL_Texture *texture, int x, int y, int width, int height) {
     int w, h;
@@ -162,7 +163,9 @@ static void draw_game_files(void) {
         } else text(app.small, rows[i].label, 440, y + 11, 758, theme.text2);
     }
     SDL_RenderSetClipRect(app.renderer, NULL);
-    text(app.small, app.notice, 430, 604, 772, theme.text2);
+    /* R3: the notice stops short of a toast in the same band (y 594-642). */
+    int width = toast_visible() ? SDL_max(0, SDL_min(772, toast_left(TOAST_RIGHT) - 430 - 18)) : 772;
+    text(app.small, app.notice, 430, 604, width, theme.text2);
 }
 
 void draw_game(void) {

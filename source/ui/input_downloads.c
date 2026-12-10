@@ -12,6 +12,7 @@
 #include "app/saved.h"
 #include "app/selection.h"
 #include "language.h"
+#include "ui/panel.h"
 #include "ui/toast.h"
 
 void input_download_choice(u64 buttons) {
@@ -44,7 +45,9 @@ void input_downloads_dialog(u64 buttons) {
 /* ZL undoes only on the queue side of «Завантаження»; on the saved side it
  * opens DBI, and elsewhere it is another key. */
 static bool undo_key_live(void) {
-    return app.screen == DOWNLOADS && (app.queue_focus || !app.saved_count);
+    /* ZL undoes only on the queue side of Downloads, with nothing over it. */
+    return app.screen == DOWNLOADS && !app.settings_open && !panel_open() &&
+           (app.queue_focus || !app.saved_count);
 }
 
 static void queue_side_y(void) {

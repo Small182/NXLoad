@@ -1,6 +1,7 @@
 #include "layers.h"
 
 #include "app/app.h"
+#include "app/saved.h"
 #include "app/selection.h"
 #include "app/transfer_state.h"
 #include "ui/panel.h"
@@ -20,7 +21,7 @@ bool layer_open(enum layer layer) {
     case LAYER_TRAILER: return app.trailer_open;
     case LAYER_FULLSCREEN_SHOT: return app.fullscreen_shot;
     case LAYER_CHOOSE_DOWNLOAD: return app.choose_download;
-    case LAYER_DELETE_FILE: return downloads_dialog_open();
+    case LAYER_DELETE_FILE: return downloads_dialog_open() || saved_install_open();
     case LAYER_SETTINGS: return app.settings_open;
     case LAYER_FILTERS: return app.filters_open;
     case LAYER_PANEL: return panel_open();

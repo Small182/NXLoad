@@ -54,17 +54,21 @@
 typedef enum { LIBRARY, GAME, DOWNLOADS } Screen;
 typedef enum { BACKLIGHT_UNCHANGED, BACKLIGHT_APPLET, BACKLIGHT_LBL } BacklightControl;
 typedef enum { SLEEP_UNCHANGED, SLEEP_APPLET, SLEEP_MEDIA } SleepControl;
+/* R6 Settings (design README §2.10): four tabs, L/R between them; the rows
+ * of each tab are in ui/input_settings.c. install_default and delete_nsp
+ * have no row: their fields stay in Settings and in settings.cfg. */
 typedef enum {
-    SETTINGS_DEFAULT, SETTINGS_RAR, SETTINGS_NSP, SETTINGS_AUTO_CATALOG, SETTINGS_INITIAL_SORT,
-    SETTINGS_NSROMS, SETTINGS_ROMSHQ, SETTINGS_ROMSNS, SETTINGS_THEME, SETTINGS_LANGUAGE,
-    SETTINGS_REFRESH_CATALOG, SETTINGS_UPDATE, SETTINGS_ROWS
+    SETTINGS_RAR, SETTINGS_NSROMS, SETTINGS_ROMSHQ, SETTINGS_ROMSNS, SETTINGS_AUTO_CATALOG,
+    SETTINGS_REFRESH_CATALOG, SETTINGS_THEME, SETTINGS_LANGUAGE, SETTINGS_INITIAL_SORT,
+    SETTINGS_UPDATE, SETTINGS_ROWS
 } SettingRow;
+typedef enum {
+    SETTINGS_TAB_DOWNLOADS, SETTINGS_TAB_CATALOGS, SETTINGS_TAB_LOOK, SETTINGS_TAB_ABOUT, SETTINGS_TABS
+} SettingsTab;
+#define SETTINGS_TAB_ROWS 5
 
 #define TAB_Y 96
 #define TAB_HEIGHT 41
-#define SETTINGS_Y 152
-#define SETTINGS_STEP 41
-#define SETTINGS_VISIBLE 10
 #define TOP_Y 21
 #define TOP_HEIGHT 53
 #define TOP_ICON_Y 34
@@ -166,7 +170,7 @@ typedef struct {
     bool filter_sort_changed;
     size_t genre, draft_genre, filter_row;
     bool filters_open, genre_focus, settings_open;
-    size_t settings_row;
+    size_t settings_tab, settings_row; /* settings_row: index in the tab */
     Settings settings;
     uint64_t background_check_at;
     uint64_t header_status_at;

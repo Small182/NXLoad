@@ -12,6 +12,19 @@ bool saved_installable(const char *name);
 void refresh_saved(void);
 void start_saved(const char *file, bool unpack);
 
+/* M5 «Встановити» (R6, README §2.8): A on «Збережені» installs the marked
+ * packages, else the focused one. Two rows, «Встановити · 3,4 ГБ» and
+ * «Встановити й видалити NSP»; a set of XCI files only has the first.
+ * saved_install_start() returns false when the set holds no package. */
+bool saved_install_start(void);
+bool saved_install_open(void);
+void saved_install_close(void);
+/* skipped: marked files that are not packages (NSZ, archives): left out. */
+size_t saved_install_count(uint64_t *bytes, bool *all_xci, size_t *skipped);
+const char *saved_install_name(void);
+size_t *saved_install_choice(void);
+void saved_install_confirm(void);
+
 /* The installer offer for a finished package (split out of main.c in B7). */
 void offer_installer(const char *filename, const char *reason);
 

@@ -15,6 +15,7 @@
 #include "unpack.h"
 #include "app/queue.h"
 #include "app/queue_file.h"
+#include "app/selection.h"
 
 static int file_compare(const void *a, const void *b) {
     return strcasecmp(((const SavedFile *)a)->file, ((const SavedFile *)b)->file);
@@ -61,14 +62,93 @@ void refresh_saved(void) {
     if (app.saved_index >= app.saved_count) app.saved_index = 0;
 }
 
-void start_saved(const char *file, bool unpack) {
-    DownloadRequest request = {.unpack = unpack, .install_local = !unpack, .delete_nsp = QUEUE_DELETE_BY_SETTINGS};
+static void queue_saved(const char *file, bool unpack, uint8_t delete_nsp) {
+    DownloadRequest request = {.unpack = unpack, .install_local = !unpack, .delete_nsp = delete_nsp};
     snprintf(request.name, sizeof(request.name), "%.191s", file);
     queue_request_describe(&request, file);
     snprintf(request.url, sizeof(request.url), NXLOAD_DOWNLOAD_DIR "/%s", file);
     if (unpack) port_owner_read_sidecar(request.url, request.port_owner);
     if (unpack) choose_transfer(&request);
     else strcpy(app.notice, enqueue_transfer(&request));
+}
+
+/* R6: the settings rows install_default and delete_nsp are gone, so a new
+ * item never follows their saved values: NSP files are kept unless M2 row 3
+ * or M5 row 2 says otherwise. */
+void start_saved(const char *file, bool unpack) {
+    queue_saved(file, unpack, QUEUE_DELETE_KEEP);
+}
+
+/* M5 (R6): the files A installs from «Збережені» and the dialog's choice.
+ * Kept here, outside App, as the marks are (selection.c). */
+static char install_set[HISTORY_LIMIT][sizeof(((SavedFile *)0)->file)];
+static uint64_t install_bytes;
+static size_t install_total, install_choice, install_skipped;
+static bool install_open, install_all_xci;
+
+static bool saved_xci(const char *name) {
+    const char *ext = strrchr(name, '.');
+    if (ext && !strcasecmp(ext, ".xci")) return true;
+    if (!ext || strcasecmp(ext, ".bin")) return false;
+    char path[320];
+    int bytes = snprintf(path, sizeof(path), NXLOAD_DOWNLOAD_DIR "/%s", name);
+    return bytes > 0 && (size_t)bytes < sizeof(path) && install_format(path) == INSTALL_XCI;
+}
+
+static void install_add(size_t index) {
+    if (install_total >= HISTORY_LIMIT || !saved_installable(app.saved[index].file)) return;
+    strcpy(install_set[install_total++], app.saved[index].file);
+    install_bytes += app.saved[index].bytes;
+    install_all_xci = install_all_xci && saved_xci(app.saved[index].file);
+}
+
+bool saved_install_start(void) {
+    install_total = 0;
+    install_bytes = 0;
+    install_all_xci = true;
+    install_skipped = 0;
+    for (size_t i = 0; i < app.saved_count; ++i)
+        if (saved_file_marked(i)) {
+            size_t before = install_total;
+            install_add(i);
+            install_skipped += install_total == before;
+        }
+    if (!install_total && app.saved_index < app.saved_count) install_add(app.saved_index);
+    install_choice = 0;
+    install_open = install_total > 0;
+    return install_open;
+}
+
+bool saved_install_open(void) {
+    return install_open;
+}
+
+void saved_install_close(void) {
+    install_open = false;
+}
+
+size_t saved_install_count(uint64_t *bytes, bool *all_xci, size_t *skipped) {
+    *skipped = install_skipped;
+    *bytes = install_bytes;
+    *all_xci = install_all_xci;
+    return install_total;
+}
+
+const char *saved_install_name(void) {
+    return install_total ? install_set[0] : "";
+}
+
+size_t *saved_install_choice(void) {
+    return &install_choice;
+}
+
+/* Row 2 «Встановити й видалити NSP» is the only way to delete_nsp = 1 here;
+ * row 1 keeps the NSP. An XCI is never deleted (pipeline.c). */
+void saved_install_confirm(void) {
+    install_open = false;
+    for (size_t i = 0; i < install_total; ++i)
+        queue_saved(install_set[i], false, install_choice == 1 && !saved_xci(install_set[i]) ?
+                    QUEUE_DELETE_NSP : QUEUE_DELETE_KEEP);
 }
 
 void offer_installer(const char *filename, const char *reason) {

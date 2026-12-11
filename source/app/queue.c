@@ -129,7 +129,8 @@ const char *enqueue_transfer_here(const DownloadRequest *request) {
 
 void choose_transfer(const DownloadRequest *request) {
     app.draft_transfer = *request;
-    app.download_choice = app.settings.install_default ? 1 : 0;
+    /* R6: no settings row for install_default any more: focus on row 1. */
+    app.download_choice = 0;
     app.choose_download = true;
 }
 

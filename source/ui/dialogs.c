@@ -8,6 +8,7 @@
 #include "language.h"
 #include "storage.h"
 #include "updater.h"
+#include "app/saved.h"
 #include "app/units.h"
 #include "app/selection.h"
 #include "app/transfer_state.h"
@@ -44,18 +45,21 @@ static void draw_update_details(const char *version) {
     draw_control_hints(app.small, "B  Назад", 832, 576, 250, theme.text, true);
 }
 
+/* M6 (README §2.10): «Вийшла версія X», B Пізніше · A Оновити, and X «Що
+ * нового» only when the release notes came with the check. */
 const Dialog *update_offer_dialog(void) {
-    static char line[112];
+    static char title[96];
     static Dialog dialog;
     const UpdateBuild *build = &app.update_check.build;
     if (build->version[0])
-        snprintf(line, sizeof(line), tr("Версія %s"), build->version);
+        snprintf(title, sizeof(title), tr("Вийшла версія %s"), build->version);
     else
-        snprintf(line, sizeof(line), "Доступне оновлення");
+        snprintf(title, sizeof(title), "%s", tr("Вийшла нова версія NXLoad"));
     dialog = (Dialog){
-        .kind = DIALOG_ORDINARY, .title = "Доступне оновлення NXLoad",
-        .lines = {line, "Оновлення встановиться автоматично після завершення черги.", app.update_target},
-        .back = "Пізніше", .action = "Встановити", .extra = "Деталі",
+        .kind = DIALOG_ORDINARY, .title = title,
+        .lines = {"Оновлення встановиться після завершення черги.", app.update_target},
+        .back = "Пізніше", .action = "Оновити",
+        .extra = app.update_check.details[0] ? "Що нового" : NULL,
     };
     return &dialog;
 }
@@ -386,6 +390,30 @@ static const Dialog *delete_dialog(void) {
     return &dialog;
 }
 
+/* M5 «Встановити» on «Збережені» (R6). */
+static const Dialog *install_dialog(void) {
+    static char title[64], first[64];
+    static Dialog dialog;
+    uint64_t bytes;
+    bool all_xci;
+    size_t skipped;
+    size_t count = saved_install_count(&bytes, &all_xci, &skipped);
+    char size[32];
+    format_bytes(size, sizeof(size), bytes);
+    snprintf(first, sizeof(first), tr("Встановити · %s"), size);
+    unsigned form = plural_form(count);
+    if (count > 1) snprintf(title, sizeof(title), tr(form == 0 ? "%zu файл" : form == 1 ? "%zu файли" : "%zu файлів"), count);
+    dialog = (Dialog){
+        .kind = DIALOG_ORDINARY, .title = count > 1 ? title : "Дія з файлом",
+        .lines = {count > 1 ? "Кожен файл стане в чергу окремо, з однаковою дією." : saved_install_name(),
+                  skipped ? "Інші позначені формати тут не встановлюються" : NULL},
+        .rows = {first, "Встановити й видалити NSP"},
+        .row_count = all_xci ? 1 : 2, .row = saved_install_choice(), .back = "Назад", .action = "Встановити",
+    };
+    return &dialog;
+}
+
 const Dialog *downloads_dialog(void) {
+    if (saved_install_open()) return install_dialog();
     return delete_dialog_open() ? delete_dialog() : cancel_dialog();
 }

@@ -56,6 +56,14 @@ void input_download_choice(u64 buttons) {
 }
 
 void input_downloads_dialog(u64 buttons) {
+    if (saved_install_open()) {
+        switch (dialog_input(downloads_dialog(), buttons)) {
+        case DIALOG_ACTION: saved_install_confirm(); break;
+        case DIALOG_BACK: saved_install_close(); break;
+        default: break;
+        }
+        return;
+    }
     bool deleting = delete_dialog_open();
     switch (dialog_input(downloads_dialog(), buttons)) {
     case DIALOG_ACTION:
@@ -187,9 +195,11 @@ void input_downloads(u64 buttons) {
     else app.saved_index = move(app.saved_index, app.saved_count, buttons);
     if ((buttons & HidNpadButton_A) && !app.queue_focus && app.saved_count) {
         const char *selected_file = app.saved[app.saved_index].file;
+        /* M5: the marked packages, else the focused one; an archive opens
+         * the unpack choice as before; NSZ and others go to DBI. */
+        if (saved_install_start()) return;
         if (saved_archive(selected_file)) start_saved(selected_file, true);
-        else if (saved_installable(selected_file)) start_saved(selected_file, false);
-        else if (!app.download_busy && !app.queue_count) offer_installer(selected_file, NULL);
+        else if (!app.download_busy && !app.queue_count) offer_installer(selected_file, "Цей формат встановлює DBI");
         else strcpy(app.notice, "DBI можна відкрити після завершення черги");
     }
 }

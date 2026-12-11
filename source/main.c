@@ -162,18 +162,25 @@ static bool full_memory_mode(void) {
     return type == AppletType_Application || type == AppletType_SystemApplication;
 }
 
-// Shows the notice on the console and returns when + (or B) is pressed. The
-// text is English: the libnx console font is CP437, no Cyrillic. Its lines
-// fit the 80 columns of the default font.
+// Shows the notice on the console and returns when + or B is pressed. The
+// text is README §2.12, word for word, in English: the libnx console font is
+// CP437, no Cyrillic. The gate (static_checks.py, check applet-notice) keeps
+// every line ASCII and within the 80 columns of the default font.
 static void show_applet_notice(void) {
     consoleInit(NULL);
-    fputs("NXLoad cannot run in applet mode (launched from the Album).\n"
+    fputs(/* APPLET_NOTICE begin */
+          "NXLoad cannot run in applet mode\n"
           "\n"
-          "Start Kefir Hub from its tile on the HOME menu,\n"
-          "or open any game while holding R,\n"
-          "and launch NXLoad from there.\n"
+          "NXLoad was opened from the Album (applet mode).\n"
+          "There the Switch gives homebrew too little memory\n"
+          "to download and install games.\n"
           "\n"
-          "Press + to exit.\n",
+          "Start NXLoad in title mode instead:\n"
+          "  * open the Kefir Hub tile on the HOME menu, or\n"
+          "  * hold R while you start any game, then choose NXLoad.\n"
+          "\n"
+          "Press + or B to exit.\n"
+          /* APPLET_NOTICE end */,
           stdout);
     PadState pad;
     padConfigureInput(1, HidNpadStyleSet_NpadStandard);

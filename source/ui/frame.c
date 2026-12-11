@@ -257,10 +257,11 @@ void draw(void) {
         char legend[768], y_text[96], zl_text[96] = "";
         bool queue_side = app.queue_focus;
         if (queue_side) {
-            /* Whole keys, so check_lang sees them: «A  Пауза», «A  Продовжити», «A  Повторити». */
+            /* Whole keys, so check_lang sees them: «A  Пауза», «A  Продовжити», «A  Інше джерело»,
+             * «A  Повторити». */
             const char *word = downloads_a_word(), *a = "";
             if (word) a = !strcmp(word, "Пауза") ? "A  Пауза" : !strcmp(word, "Продовжити") ? "A  Продовжити" :
-                          "A  Повторити";
+                          !strcmp(word, "Інше джерело") ? "A  Інше джерело" : "A  Повторити";
             bool with_data;
             size_t count = queue_set_preview(&with_data);
             if (!count) y_text[0] = 0;

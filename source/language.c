@@ -31,6 +31,7 @@ static const struct {
     {"+  Опції", "+  Options"},
     {"+  Опції → Налаштування", "+  Options → Settings"},
     {"< 1 хв", "< 1 min"},
+    {"A  Інше джерело", "A  Other source"},
     {"A  Встановити / розпакувати", "A  Install / unpack"},
     {"A  Відкрити    B  Вийти    X  Пошук    Y  Вибране    ZL  Фільтри    L / R  Вкладки    ZR  Завантаження    +  Опції", "A  Open    B  Exit    X  Search    Y  Favorites    ZL  Filters    L / R  Tabs    ZR  Downloads    +  Options"},
     {"A  Відкрити    B  Закрити    X  Оригінал    ↑ / ↓  Опис    ← / →  Кадри", "A  Open    B  Close    X  Original    ↑ / ↓  About    ← / →  Media"},

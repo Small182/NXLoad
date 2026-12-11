@@ -289,7 +289,13 @@ static void draw_now(void) {
     }
     text(app.normal, title, title_x, CARD_Y + 50, right - title_x - action_room, theme.text);
     if (failed) {
-        text(app.normal, tr_result(app.download.result), x, CARD_Y + 96, right - x, theme.text);
+        /* When A opens another source, the result's own «· A — повторити» would
+           name A for what A does not do: the retry is under + then. */
+        char result[256];
+        snprintf(result, sizeof(result), "%s", tr_result(app.download.result));
+        char *hint = downloads_other_sources() ? strstr(result, " · A — ") : NULL;
+        if (hint) *hint = '\0';
+        text(app.normal, result, x, CARD_Y + 96, right - x, theme.text);
         /* The HTTP codes only when the host gave them. */
         char detail[96] = "";
         if (app.download.api_http) snprintf(detail, sizeof(detail), "API HTTP %ld", app.download.api_http);

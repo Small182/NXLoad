@@ -90,7 +90,14 @@ bool same_transfer(const DownloadRequest *a, const DownloadRequest *b) {
            !strcmp(a->url, b->url) && !strcmp(a->id, b->id);
 }
 
-const char *enqueue_transfer(const DownloadRequest *request) {
+int transfer_queued(const DownloadRequest *request) {
+    if ((app.download_busy || app.download_paused) && same_transfer(request, &app.active_transfer)) return 2;
+    for (size_t i = 0; i < app.queue_count; ++i)
+        if (same_transfer(request, &app.queue[i])) return 1;
+    return 0;
+}
+
+static const char *enqueue(const DownloadRequest *request, bool jump) {
     if ((app.download_busy || app.download_paused) && same_transfer(request, &app.active_transfer))
         return "Цей файл уже обробляється";
     for (size_t i = 0; i < app.queue_count; ++i)
@@ -104,12 +111,20 @@ const char *enqueue_transfer(const DownloadRequest *request) {
     bool app_update = request->app_update;
     if (!app_update) set_downloads_tab(true);
     launch_next_transfer();
-    if (!app_update) {
+    if (!app_update && jump) {
         app.notice[0] = 0;
         if (app.screen != DOWNLOADS) app.previous = app.screen;
         app.screen = DOWNLOADS;
     }
     return "";
+}
+
+const char *enqueue_transfer(const DownloadRequest *request) {
+    return enqueue(request, true);
+}
+
+const char *enqueue_transfer_here(const DownloadRequest *request) {
+    return enqueue(request, false);
 }
 
 void choose_transfer(const DownloadRequest *request) {

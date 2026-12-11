@@ -9,6 +9,7 @@
 #include "app/queue_file.h"
 #include "app/transfer_state.h"
 #include "app/queue.h"
+#include "app/update_flow.h"
 #include "app/saved.h"
 #include "app/selection.h"
 #include "language.h"
@@ -17,6 +18,19 @@
 #include "ui/input_game.h"
 
 void input_download_choice(u64 buttons) {
+    /* M9: B back to the page, A to «Збережені»; the set is dropped either way. */
+    if (app.batch_count && add_space_is_short()) {
+        enum dialog_result result = dialog_input(choose_download_dialog(), buttons);
+        if (result == DIALOG_NONE || result == DIALOG_EXTRA) return;
+        app.choose_download = false;
+        add_space_short(false);
+        game_batch_cancel();
+        if (result == DIALOG_ACTION) {
+            open_downloads();
+            set_downloads_tab(false);
+        }
+        return;
+    }
     switch (dialog_input(choose_download_dialog(), buttons)) {
     case DIALOG_BACK:
         app.choose_download = false;
@@ -26,7 +40,7 @@ void input_download_choice(u64 buttons) {
         app.choose_download = false;
         /* R5: from the game page every marked file takes the one choice. */
         if (app.batch_count) {
-            game_batch_enqueue(app.download_choice == 1);
+            game_batch_enqueue(app.download_choice);
             break;
         }
         app.draft_transfer.install_after_download = app.download_choice == 1;

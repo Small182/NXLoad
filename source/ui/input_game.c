@@ -14,6 +14,8 @@
 #include "app/game_files.h"
 #include "app/selection.h"
 #include "ui/toast.h"
+#include "ui/dialogs.h"
+#include "app/units.h"
 
 /* R5 (design README §2.4): the page keeps its focus as (active card, row of
  * that card), so rows that arrive from another source never move it. */
@@ -52,11 +54,65 @@ static void clear_marks(void) {
     app.batch_auto = false;
 }
 
-/* X on «Усе з …» and ZR+X: all files of the source, or none when all were. */
+/* R5b: a file already waiting or running in the queue (same_transfer):
+ * 0 no, 1 waiting, 2 the active transfer. */
+int game_file_queued(CatalogSource source, size_t file) {
+    if (file >= app.details[source].count) return 0;
+    DownloadRequest request;
+    file_request(source, &app.details[source].files[file], &request);
+    return transfer_queued(&request);
+}
+
+/* X on «Усе з …» and ZR+X: all files of the source that are not in the
+ * queue yet, or none when all of those were. */
 static void mark_source(CatalogSource source) {
-    size_t count = app.details[source].count, marked = 0;
-    for (size_t i = 0; i < count; ++i) marked += app.game_marked[source][i];
-    for (size_t i = 0; i < count; ++i) app.game_marked[source][i] = marked != count;
+    size_t count = app.details[source].count, marked = 0, free_rows = 0;
+    bool queued[CATALOG_FILE_COUNT];
+    for (size_t i = 0; i < count; ++i) {
+        queued[i] = game_file_queued(source, i) != 0;
+        if (queued[i]) app.game_marked[source][i] = false;
+        else free_rows += 1, marked += app.game_marked[source][i];
+    }
+    if (!free_rows) {
+        if (count) toast_show(TOAST_INFO, tr("Уже в черзі"), NULL, NULL);
+        return;
+    }
+    for (size_t i = 0; i < count; ++i)
+        if (!queued[i]) app.game_marked[source][i] = marked != free_rows;
+}
+
+/* X on one file. A queued file cannot be marked. Base, or an update of the
+ * same version, marked in a second source replaces the first one. */
+static void mark_file(CatalogSource source, size_t file) {
+    if (app.game_marked[source][file]) {
+        app.game_marked[source][file] = false;
+        return;
+    }
+    if (game_file_queued(source, file)) {
+        toast_show(TOAST_INFO, tr("Уже в черзі"), NULL, NULL);
+        return;
+    }
+    app.game_marked[source][file] = true;
+    FileName mine;
+    enum file_kind kind = game_file_kind(&app.details[source].files[file], &mine);
+    if (kind != FILE_KIND_BASE && kind != FILE_KIND_UPDATE) return;
+    bool replaced = false;
+    for (unsigned s = 0; s < CATALOG_SOURCE_COUNT; ++s) {
+        if (s == source) continue;
+        for (size_t i = 0; i < app.details[s].count; ++i) {
+            if (!app.game_marked[s][i]) continue;
+            FileName other;
+            if (game_file_kind(&app.details[s].files[i], &other) != kind) continue;
+            if (kind == FILE_KIND_UPDATE && strcmp(other.version, mine.version)) continue;
+            app.game_marked[s][i] = false;
+            replaced = true;
+        }
+    }
+    if (!replaced) return;
+    char line[96];
+    snprintf(line, sizeof(line), tr(kind == FILE_KIND_BASE ? "Base тепер з %s" : "Update тепер з %s"),
+             source_name(source));
+    toast_show(TOAST_INFO, line, NULL, NULL);
 }
 
 void game_page_mark_all(void) {
@@ -126,12 +182,66 @@ void game_page_settle(void) {
     app.file_scroll = SDL_clamp(app.file_scroll, 0, SDL_max(0, (int)shown - 4));
 }
 
+/* What M2 and M9 say about the marked set (R5b). */
+void game_set_describe(GameSet *set) {
+    memset(set, 0, sizeof(*set));
+    set->all_xci = set->all_archive = true;
+    size_t dlc = 0;
+    char dlc_name[96] = "", parts[6][128];
+    size_t part_count = 0;
+    for (unsigned s = 0; s < CATALOG_SOURCE_COUNT; ++s)
+        for (size_t i = 0; i < app.details[s].count; ++i) {
+            if (!app.game_marked[s][i]) continue;
+            const GameFile *file = &app.details[s].files[i];
+            FileName name;
+            enum file_kind kind = game_file_kind(file, &name);
+            ++set->count;
+            if (file->bytes) set->bytes += file->bytes;
+            else ++set->unknown;
+            if (strcmp(name.format, "XCI")) set->all_xci = false;
+            if (strcmp(name.format, "RAR") && strcmp(name.format, "ZIP")) set->all_archive = false;
+            char label[96];
+            if (kind == FILE_KIND_BASE) snprintf(label, sizeof(label), "Base");
+            else if (kind == FILE_KIND_UPDATE && name.display[0]) snprintf(label, sizeof(label), "Update v%s", name.display);
+            else if (kind == FILE_KIND_UPDATE && name.version[0]) snprintf(label, sizeof(label), "Update %s", name.version);
+            else if (kind == FILE_KIND_UPDATE) snprintf(label, sizeof(label), "Update");
+            else if (kind == FILE_KIND_DLC) snprintf(label, sizeof(label), "DLC «%.80s»", name.name);
+            else snprintf(label, sizeof(label), "%.80s", tr(file->title));
+            if (set->count == 1) snprintf(set->first, sizeof(set->first), "%s", label);
+            if (kind == FILE_KIND_DLC) {
+                if (!dlc++) snprintf(dlc_name, sizeof(dlc_name), "%s", label);
+                continue;
+            }
+            if (part_count < 6)
+                {
+                char from[48];
+                snprintf(from, sizeof(from), tr("з %s"), source_name((CatalogSource)s));
+                snprintf(parts[part_count++], sizeof(parts[0]), "%s %s", label, from);
+            }
+        }
+    for (size_t i = 0; i < part_count; ++i) {
+        size_t used = strlen(set->sources);
+        snprintf(set->sources + used, sizeof(set->sources) - used, "%s%s", used ? " · " : "", parts[i]);
+    }
+    if (dlc) {
+        size_t used = strlen(set->sources);
+        if (dlc == 1) snprintf(set->sources + used, sizeof(set->sources) - used, "%s%s", used ? " · " : "", dlc_name);
+        else snprintf(set->sources + used, sizeof(set->sources) - used, "%s%zu DLC", used ? " · " : "", dlc);
+    }
+    if (!set->count) set->all_xci = set->all_archive = false;
+}
+
 /* A: the marked files, else the focused row («Усе з» = all of its source).
- * One file opens today's dialog; several open it once for the whole set. */
+ * A homebrew port keeps today's dialog; anything else opens M2, or M9 when
+ * the known size of the set does not fit at all. */
 static void add_to_queue(const GameRow *focused) {
     if (!marked_total()) {
         if (!focused) return;
         if (focused->file >= 0) {
+            if (game_file_queued(focused->source, (size_t)focused->file)) {
+                toast_show(TOAST_INFO, tr("Уже в черзі"), NULL, NULL);
+                return;
+            }
             app.game_marked[focused->source][focused->file] = true;
         } else {
             mark_source(focused->source);
@@ -139,12 +249,22 @@ static void add_to_queue(const GameRow *focused) {
         app.batch_auto = true;
     }
     app.batch_count = marked_total();
+    if (!app.batch_count) {
+        app.batch_auto = false;
+        return;
+    }
     for (unsigned s = 0; s < CATALOG_SOURCE_COUNT; ++s)
         for (size_t i = 0; i < app.details[s].count; ++i)
             if (app.game_marked[s][i]) {
                 DownloadRequest request;
                 file_request((CatalogSource)s, &app.details[s].files[i], &request);
                 choose_transfer(&request);
+                add_space_short(false);
+                if (request.homebrew_port) return;
+                app.download_choice = 0;
+                GameSet set;
+                game_set_describe(&set);
+                add_space_short(app.sd_known && set.bytes > app.sd_free);
                 return;
             }
 }
@@ -155,33 +275,40 @@ void game_batch_cancel(void) {
     app.batch_auto = false;
 }
 
-/* The dialog's choice for every marked file, in page order. Refusals
+/* The dialog's row for every marked file, in page order: 0 download only,
+ * 1 and install, 2 install and delete the NSP (a port's dialog has 0 and 1).
+ * The page stays (R5b), marks go, the focus keeps its row. Refusals
  * («уже в черзі», «черга заповнена») collapse into one toast. */
-void game_batch_enqueue(bool install) {
-    size_t total = app.batch_count, added = 0, refused = 0;
-    const char *last = "", *refusal = NULL;
+void game_batch_enqueue(size_t choice) {
+    size_t added = 0, refused = 0;
+    const char *refusal = NULL;
     for (unsigned s = 0; s < CATALOG_SOURCE_COUNT; ++s)
         for (size_t i = 0; i < app.details[s].count; ++i) {
             if (!app.game_marked[s][i]) continue;
             DownloadRequest request;
             file_request((CatalogSource)s, &app.details[s].files[i], &request);
-            request.install_after_download = install;
-            last = enqueue_transfer(&request);
+            request.install_after_download = choice >= 1;
+            if (!request.homebrew_port) request.delete_nsp = choice == 2 ? QUEUE_DELETE_NSP : QUEUE_DELETE_KEEP;
+            const char *last = enqueue_transfer_here(&request);
             /* A failed save still leaves the file queued: it counts as added. */
-            if (!*last || !strcmp(last, "Додано до черги") || !strcmp(last, "Не вдалося зберегти чергу завантажень"))
+            if (!*last || !strcmp(last, "Додано до черги")) ++added;
+            else if (!strcmp(last, "Не вдалося зберегти чергу завантажень")) {
                 ++added;
-            else {
+                strcpy(app.notice, last);
+            } else {
                 ++refused;
                 refusal = last;
             }
         }
     clear_marks();
-    if (total <= 1) {
-        strcpy(app.notice, last);
-        return;
+    if (added == 1) toast_show(TOAST_SUCCESS, tr("Додано в чергу"), "ZR", NULL);
+    else if (added) {
+        static const char *const forms[] = {"Додано в чергу: %zu файл", "Додано в чергу: %zu файли",
+                                            "Додано в чергу: %zu файлів"};
+        char line[96];
+        snprintf(line, sizeof(line), tr(forms[plural_form(added)]), added);
+        toast_show(TOAST_SUCCESS, line, "ZR", NULL);
     }
-    if (added) snprintf(app.notice, sizeof(app.notice), tr("Додано до черги: %zu"), added);
-    else app.notice[0] = 0;
     if (refused == 1) toast_show(TOAST_ERROR, tr(refusal), NULL, NULL);
     else if (refused) {
         char line[96];
@@ -323,7 +450,7 @@ void input_game(u64 buttons) {
         app.game_focus_moved = true;
         if (zr_held()) mark_source((CatalogSource)app.game_card);
         else if (focused && focused->file < 0) mark_source(focused->source);
-        else if (focused) app.game_marked[focused->source][focused->file] ^= true;
+        else if (focused) mark_file(focused->source, (size_t)focused->file);
         return;
     }
     if (buttons & HidNpadButton_A) {

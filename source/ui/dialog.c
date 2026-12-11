@@ -149,7 +149,7 @@ void dialog_draw(const Dialog *dialog) {
     bool ordinary = dialog->kind == DIALOG_ORDINARY;
     int height = PAD + TITLE_H + (line_count ? 12 + (int)line_count * LINE_H : 0) +
                  (dialog->row_count ? 16 + (int)dialog->row_count * ROW_H : 0) +
-                 28 + BUTTON_H + PAD;
+                 (dialog->status ? 12 + LINE_H : 0) + 28 + BUTTON_H + PAD;
     int y = (720 - height) / 2;
     round_rect(PANEL_X, y, PANEL_W, height, 16, theme.surface);
     ring(PANEL_X, y, PANEL_W, height, 16, 2, theme.line);
@@ -172,9 +172,29 @@ void dialog_draw(const Dialog *dialog) {
             } else if (on) {
                 rect(x, y + 14, 4, ROW_H - 28, theme.accent);
             }
-            text(app.normal, dialog->rows[i], x + 20, y + (ROW_H - TTF_FontHeight(app.normal)) / 2,
+            const char *note = dialog->row_notes[i];
+            text(app.normal, dialog->rows[i], x + 20, note ? y + 6 : y + (ROW_H - TTF_FontHeight(app.normal)) / 2,
                  width - 40, on ? theme.text : theme.text2);
+            if (note)
+                text(app.small, note, x + 20, y + 36, width - 40,
+                     (dialog->row_alert >> i) & 1 ? theme.error : theme.text2);
         }
+    }
+    if (dialog->status) {
+        y += 12;
+        int left = x;
+        if (dialog->status_tick && !dialog->status_alert) {
+            int cy = y + LINE_H / 2;
+            SDL_SetRenderDrawColor(app.renderer, theme.done.r, theme.done.g, theme.done.b, theme.done.a);
+            for (int d = -1; d <= 1; ++d) {
+                SDL_RenderDrawLine(app.renderer, x + 2, cy + d, x + 6, cy + 4 + d);
+                SDL_RenderDrawLine(app.renderer, x + 6, cy + 4 + d, x + 14, cy - 4 + d);
+            }
+            left += 24;
+        }
+        text(dialog_body_font, dialog->status, left, y, width - (left - x),
+             dialog->status_alert ? theme.error : theme.text2);
+        y += LINE_H;
     }
     y += 28;
 

@@ -14,6 +14,7 @@
 #include "ui/dialog.h"
 #include "ui/draw.h"
 #include "ui/hints.h"
+#include "ui/input_game.h"
 
 static void draw_update_details(const char *version) {
     /* A layer: the ring of the settings row below goes with the scrim. */
@@ -187,7 +188,108 @@ void draw_installer_dialog(void) {
     dialog_draw(installer_dialog());
 }
 
+static bool space_short;
+
+void add_space_short(bool open) {
+    space_short = open;
+}
+
+bool add_space_is_short(void) {
+    return space_short;
+}
+
+/* «5,6 ГБ», or «≥ 5,6 ГБ» when some file has no known size. */
+static void set_bytes(char *out, size_t size, uint64_t bytes, bool partial) {
+    char number[32];
+    format_bytes(number, sizeof(number), bytes);
+    snprintf(out, size, "%s%s", partial ? "≥ " : "", number);
+}
+
+/* M9: the set's known size does not fit on the microSD at all. */
+static const Dialog *space_dialog(void) {
+    static Dialog dialog;
+    static char line[128];
+    GameSet set;
+    game_set_describe(&set);
+    char need[40], free_text[32];
+    set_bytes(need, sizeof(need), set.bytes, set.unknown != 0);
+    format_bytes(free_text, sizeof(free_text), app.sd_free);
+    snprintf(line, sizeof(line), tr("Потрібно %s, вільно %s"), need, free_text);
+    dialog = (Dialog){
+        .kind = DIALOG_ORDINARY, .title = "Бракує місця", .lines = {line},
+        .back = "Назад", .action = "До збережених",
+    };
+    return &dialog;
+}
+
+/* M2 (design README §2.5, board 05): three ways for the whole set, each with
+ * the space it takes; focus on the first, no memory of the last choice. */
+static const Dialog *add_dialog(void) {
+    static Dialog dialog;
+    static char subtitle[CATALOG_TEXT + 160], sources[320], unknown[64], notes[3][128], status[160];
+    static const char *const unknown_forms[] = {"%zu файл без розміру", "%zu файли без розміру",
+                                                "%zu файлів без розміру"};
+    static const char *const count_forms[] = {"%zu файл", "%zu файли", "%zu файлів"};
+    GameSet set;
+    game_set_describe(&set);
+    const char *title = app.active_metadata ? app.active_metadata->title : app.active_game.title;
+    bool partial = set.unknown != 0, known = set.bytes != 0;
+    char once[40], twice[40], what[96];
+    set_bytes(once, sizeof(once), set.bytes, partial);
+    set_bytes(twice, sizeof(twice), set.bytes * 2, partial);
+    if (set.count == 1) snprintf(what, sizeof(what), "%s", set.first);
+    else snprintf(what, sizeof(what), tr(count_forms[plural_form(set.count)]), set.count);
+    if (known) snprintf(subtitle, sizeof(subtitle), "%.120s · %s · %s", title, what, once);
+    else snprintf(subtitle, sizeof(subtitle), "%.120s · %s", title, what);
+    snprintf(sources, sizeof(sources), "%s", set.sources);
+    unknown[0] = 0;
+    if (partial && set.count > 1) snprintf(unknown, sizeof(unknown), tr(unknown_forms[plural_form(set.unknown)]), set.unknown);
+    bool unpack = set.all_archive;
+    if (known) {
+        snprintf(notes[0], sizeof(notes[0]), tr("Файли лишаться в «Збережених» · займуть %s"), once);
+        snprintf(notes[1], sizeof(notes[1]), tr("На час встановлення потрібно до %s"), twice);
+        snprintf(notes[2], sizeof(notes[2]), tr("Після встановлення звільниться %s"), once);
+    } else {
+        snprintf(notes[0], sizeof(notes[0]), "%s", tr("Файли лишаться в «Збережених»"));
+        snprintf(notes[1], sizeof(notes[1]), "%s", tr("На час встановлення потрібно більше місця"));
+        snprintf(notes[2], sizeof(notes[2]), "%s", tr("Після встановлення файли зникнуть зі «Збережених»"));
+    }
+    unsigned alert = 0;
+    status[0] = 0;
+    bool short_install = false;
+    if (app.sd_known) {
+        char free_text[32], lack[40];
+        format_bytes(free_text, sizeof(free_text), app.sd_free);
+        if (set.bytes > app.sd_free) alert |= 1u;
+        if (!known) {
+            snprintf(status, sizeof(status), tr("Вільно: %s"), free_text);
+        } else if (set.bytes * 2 > app.sd_free) {
+            alert |= 6u;
+            short_install = true;
+            format_bytes(lack, sizeof(lack), set.bytes * 2 - app.sd_free);
+            snprintf(status, sizeof(status), tr("Для встановлення бракує %s · вільно %s"), lack, free_text);
+        } else {
+            snprintf(status, sizeof(status), tr("Місця вистачає для будь-якого варіанта · вільно %s"), free_text);
+        }
+    }
+    if (!known) alert = 0;
+    dialog = (Dialog){
+        .kind = DIALOG_ORDINARY, .title = "Додати в чергу",
+        .lines = {subtitle, sources[0] ? sources : NULL, sources[0] && unknown[0] ? unknown : NULL},
+        .rows = {unpack ? "Лише розпакувати" : "Лише завантажити",
+                 unpack ? "Розпакувати й встановити" : "Завантажити й встановити",
+                 unpack ? "Розпакувати, встановити й видалити NSP" : "Завантажити, встановити й видалити NSP"},
+        .row_notes = {notes[0], notes[1], notes[2]}, .row_alert = alert,
+        .row_count = set.all_xci ? 2 : 3, .row = &app.download_choice,
+        .status = status[0] ? status : NULL, .status_alert = short_install, .status_tick = known && !short_install,
+        .back = "Назад", .action = "Додати в чергу",
+    };
+    return &dialog;
+}
+
 const Dialog *choose_download_dialog(void) {
+    if (app.batch_count && space_short) return space_dialog();
+    if (app.batch_count && !app.draft_transfer.homebrew_port) return add_dialog();
     static Dialog dialog;
     static char title[CATALOG_TEXT + 48];
     bool unpack = app.draft_transfer.unpack;

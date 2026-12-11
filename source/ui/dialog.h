@@ -29,8 +29,12 @@ typedef struct {
     enum dialog_kind kind;
     const char *title;
     const char *lines[DIALOG_LINES]; /* body text; each one wraps; NULL ends */
-    const char *rows[2];             /* an optional list (ordinary only) */
+    const char *rows[3];             /* an optional list (ordinary only) */
+    const char *row_notes[3];        /* R5b: a grey second line per row, or NULL */
+    unsigned row_alert;              /* bit i: row i's second line is red */
     size_t row_count;
+    const char *status;              /* R5b: one line under the list, or NULL */
+    bool status_alert, status_tick;  /* red; a drawn check mark before it */
     size_t *row;                     /* the list's cursor */
     const char *back;                /* "Назад", "Ні", "Ні, залишити" */
     const char *action;              /* "Вийти", "Видалити · утримуй A" */

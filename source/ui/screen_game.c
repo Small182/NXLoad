@@ -20,6 +20,8 @@
 #include "ui/dialog.h"
 #include "app/units.h"
 #include "app/view.h"
+#include "app/transfer_state.h"
+#include "ui/input_game.h"
 
 /* R5 (design README §2.4): one page, no tabs. A strip with the game, three
  * source cards with the same Base / Update / DLC slots, the files of the
@@ -253,6 +255,7 @@ static void draw_file_row(const GameRow *r, const GameCard *card, int y, bool fo
     if (focused) focus_ring(FILES_X, y, FILES_W, ROW_H, 8);
     char name[CATALOG_TEXT + 32], detail[96], size[40];
     bool marked;
+    int queued = 0;
     if (r->file < 0) {
         marked = card->marked == card->file_count;
         snprintf(name, sizeof(name), tr("Усе з %s"), source_name(r->source));
@@ -266,7 +269,9 @@ static void draw_file_row(const GameRow *r, const GameCard *card, int y, bool fo
         marked = app.game_marked[r->source][r->file];
         FileName parsed;
         enum file_kind kind = game_file_kind(file, &parsed);
-        mark_box(FILES_X + 16, y + ROW_H / 2, marked);
+        /* R5b: a queued file has no check box; its state takes the size column. */
+        queued = game_file_queued(r->source, (size_t)r->file);
+        if (!queued) mark_box(FILES_X + 16, y + ROW_H / 2, marked);
         kind_box(FILES_X + 56, y + 18, kind, true, theme.surface);
         row_name(file, kind, &parsed, name, sizeof(name));
         char about[64] = "";
@@ -280,7 +285,22 @@ static void draw_file_row(const GameRow *r, const GameCard *card, int y, bool fo
     text(app.normal, cut_middle(app.normal, name, FILES_X + FILES_W - size_w - 16 - name_x),
          name_x, y + 6, FILES_X + FILES_W - size_w - 16 - name_x, theme.text);
     text(app.small, detail, name_x, y + 36, 420, theme.text2);
-    right_text(app.normal, size, FILES_X + FILES_W - size_w - 16, y + 18, size_w, theme.text);
+    if (!queued) {
+        right_text(app.normal, size, FILES_X + FILES_W - size_w - 16, y + 18, size_w, theme.text);
+        return;
+    }
+    char state[64] = "";
+    if (queued == 1) snprintf(state, sizeof(state), "%s", tr("у черзі"));
+    else {
+        uint64_t have = atomic_load(&app.download.received), total = atomic_load(&app.download.total);
+        char percent[16] = "";
+        if (total && transfer_stage() == 0) format_percent(percent, sizeof(percent), SDL_min(100.0, 100.0 * have / total));
+        if (percent[0]) snprintf(state, sizeof(state), tr("завантажується · %s"), percent);
+        else snprintf(state, sizeof(state), "%s", tr(transfer_stage() == 2 ? "встановлюється" :
+                                                     transfer_stage() == 1 ? "розпаковується" : "завантажується"));
+    }
+    right_text(app.small, state, FILES_X + FILES_W - size_w - 16, y + 8, size_w, theme.text);
+    right_text(app.small, size, FILES_X + FILES_W - size_w - 16, y + 34, size_w, theme.text2);
 }
 
 static void draw_files(const GameCard *cards, const GameRow *rows, size_t count) {

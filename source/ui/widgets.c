@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include "widgets.h"
 
+#include "ui/dialog.h"
 #include "ui/draw.h"
 
 void row(size_t i, size_t cursor, int x, int y, int width, const char *label) {
@@ -10,6 +11,18 @@ void row(size_t i, size_t cursor, int x, int y, int width, const char *label) {
 
 size_t first_visible(size_t selected_index, size_t rows) {
     return selected_index < rows ? 0 : selected_index - rows + 1;
+}
+
+#define SCROLLBAR_W 4
+#define SCROLLBAR_MIN 32
+
+void draw_scrollbar(int x, int y, int room, int content, int offset) {
+    if (room <= 0 || content <= room) return;
+    offset = SDL_clamp(offset, 0, content - room);
+    int thumb = SDL_max(SCROLLBAR_MIN, room * room / content);
+    int at = y + (int)((long long)(room - thumb) * offset / (content - room));
+    round_rect(x, y, SCROLLBAR_W, room, SCROLLBAR_W / 2, theme.surface2);
+    round_rect(x, at, SCROLLBAR_W, thumb, SCROLLBAR_W / 2, theme.text3);
 }
 
 /* The star sits on cover art, so it keeps the OLED colours in both themes:

@@ -13,6 +13,7 @@
 #include "ui/hints.h"
 #include "ui/input_settings.h"
 #include "ui/parts.h"
+#include "ui/widgets.h"
 
 /* R6 Settings (design README §2.10, board 15-settings.png). The old header
  * stays above until R7, so the board's rows sit 24 px lower. */
@@ -23,6 +24,8 @@
 #define LIST_Y 180
 #define ROW_H 64
 #define ROW_PITCH 80
+/* The footer (hints.c) starts at y 662. */
+#define FOOTER_TOP 650
 #define BUTTON_H 56
 #define PANEL_X 784
 #define PANEL_W 456
@@ -355,6 +358,9 @@ void draw_settings(void) {
             y += ROW_PITCH;
         }
     }
+    /* R6: today's tabs (at most five rows) fit the room; a longer tab gets the
+     * shared bar between the list and the panel, the list itself not scrolled. */
+    draw_scrollbar(LIST_X + LIST_W + 10, LIST_Y, FOOTER_TOP - LIST_Y, y - (ROW_PITCH - ROW_H) - LIST_Y, 0);
     if (app.settings_notice[0]) text(app.small, app.settings_notice, LIST_X, y + 4, LIST_W, theme.error);
     draw_panel(settings_focused_row());
 

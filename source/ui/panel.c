@@ -18,6 +18,7 @@
 #include "ui/draw.h"
 #include "ui/hints.h"
 #include "ui/input.h"
+#include "ui/widgets.h"
 #include "ui/input_dialogs.h"
 #include "ui/input_downloads.h"
 #include "ui/input_game.h"
@@ -333,7 +334,10 @@ void draw_panel(void) {
     /* A list longer than the room scrolls up just enough to show the focused
      * row whole; a row or header not fully in the room is not drawn. */
     int focus_bottom = TOP + SECTION + (int)(focus + 1) * ROW + (focus >= nxload ? SECTION : 0);
-    int room = FOOTER_Y - 4, y = TOP - SDL_max(0, focus_bottom - room);
+    int room = FOOTER_Y - 4, scrolled = SDL_max(0, focus_bottom - room), y = TOP - scrolled;
+    /* R6: the bar tells a long list goes on below (or above) the room. */
+    int content = SECTION + (int)count * ROW + (nxload < count ? SECTION : 0);
+    draw_scrollbar(PANEL_LEFT + PANEL_WIDTH - 8, TOP, room - TOP, content, scrolled);
     for (size_t i = 0; i < count; ++i) {
         if (i == 0 || i == nxload) {
             if (y >= 0)

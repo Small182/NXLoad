@@ -110,7 +110,23 @@ typedef struct {
     // A homebrew port's owner id (port_ledger.h), empty for none. Last, so
     // a queue saved before it was added still loads (queue_file.c).
     char port_owner[PORT_OWNER_SIZE];
+    /* NXLDQ004 (R5b): appended after port_owner, so an NXLDQ003 item is the
+     * start of this one. delete_nsp is a QueueDelete; kind an enum file_kind
+     * (file_name.h); format a QueueFormat. bytes 0 = unknown. game_key is the
+     * catalogue key that opens the game's page (make_favorite_key), "" when
+     * unknown; alternatives counts other sources with the same kind of file. */
+    uint8_t delete_nsp, kind, format, alternatives;
+    uint8_t reserved[4];
+    uint64_t bytes;
+    char version[24];
+    char game_key[CATALOG_TEXT];
+    char game_title[CATALOG_TEXT];
 } DownloadRequest;
+
+typedef enum { QUEUE_DELETE_KEEP, QUEUE_DELETE_NSP, QUEUE_DELETE_BY_SETTINGS } QueueDelete;
+typedef enum {
+    QUEUE_FORMAT_UNKNOWN, QUEUE_FORMAT_NSP, QUEUE_FORMAT_XCI, QUEUE_FORMAT_NSZ, QUEUE_FORMAT_ARCHIVE, QUEUE_FORMAT_COUNT
+} QueueFormat;
 
 typedef struct {
     char url[CATALOG_URL];

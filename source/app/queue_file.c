@@ -7,6 +7,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "app/file_name.h"
 #include "platform/safe_file.h"
 
 /* Persist requests by value; signed delivery URLs are NOT saved here. The
@@ -19,10 +20,12 @@ typedef struct {
     uint64_t received, total, checksum;
 } DownloadQueueHeader;
 
-// NXLDQ003 items are DownloadRequests. NXLDQ002 (before DEF-1b) items are
-// the request as it was then: they load without a port owner, since none of
-// their fields names the catalogue page the owner comes from.
-#define QUEUE_MAGIC "NXLDQ003"
+// NXLDQ004 items are DownloadRequests. NXLDQ003 items (R4 and before) end at
+// port_owner; NXLDQ002 (before DEF-1b) items end before it: they load without
+// a port owner, since none of their fields names the catalogue page the owner
+// comes from. Both get the R5b fields' defaults (upgrade_request).
+#define QUEUE_MAGIC "NXLDQ004"
+#define QUEUE_MAGIC_V3 "NXLDQ003"
 #define QUEUE_MAGIC_V2 "NXLDQ002"
 typedef struct {
     char name[CATALOG_TEXT], url[2048], id[DLARCHIVE_ID_CAPACITY];
@@ -33,7 +36,45 @@ typedef struct {
 _Static_assert(sizeof(DownloadRequestV2) == 2496, "NXLDQ002 item size");
 _Static_assert(offsetof(DownloadRequestV2, update) == offsetof(DownloadRequest, update),
                "an NXLDQ002 item is the start of a DownloadRequest");
-_Static_assert(offsetof(DownloadRequest, port_owner) <= sizeof(DownloadRequestV2), "port_owner is last");
+_Static_assert(offsetof(DownloadRequest, port_owner) <= sizeof(DownloadRequestV2), "port_owner follows V2");
+typedef struct {
+    char name[CATALOG_TEXT], url[2048], id[DLARCHIVE_ID_CAPACITY];
+    GameFileSource source;
+    bool unpack, install_local, install_after_download, app_update, homebrew_port;
+    UpdateBuild update;
+    char port_owner[PORT_OWNER_SIZE];
+} DownloadRequestV3;
+_Static_assert(sizeof(DownloadRequestV3) == 2560, "NXLDQ003 item size");
+_Static_assert(offsetof(DownloadRequestV3, port_owner) == offsetof(DownloadRequest, port_owner),
+               "an NXLDQ003 item is the start of a DownloadRequest");
+_Static_assert(offsetof(DownloadRequest, delete_nsp) >= sizeof(DownloadRequestV3), "R5b fields follow V3");
+_Static_assert(sizeof(DownloadRequest) == 2984, "NXLDQ004 item size");
+
+void queue_request_describe(DownloadRequest *r, const char *file_name) {
+    FileName name;
+    parse_file_name(file_name, &name);
+    r->kind = (uint8_t)name.kind;
+    r->format = QUEUE_FORMAT_UNKNOWN;
+    if (!strcmp(name.format, "NSP")) r->format = QUEUE_FORMAT_NSP;
+    else if (!strcmp(name.format, "XCI")) r->format = QUEUE_FORMAT_XCI;
+    else if (!strcmp(name.format, "NSZ")) r->format = QUEUE_FORMAT_NSZ;
+    else if (!strcmp(name.format, "RAR") || !strcmp(name.format, "ZIP")) r->format = QUEUE_FORMAT_ARCHIVE;
+    snprintf(r->version, sizeof(r->version), "%s", name.kind == FILE_KIND_UPDATE ? name.version : "");
+}
+
+bool queue_delete_nsp(const DownloadRequest *r) {
+    return r->delete_nsp == QUEUE_DELETE_BY_SETTINGS ? app.settings.delete_nsp : r->delete_nsp == QUEUE_DELETE_NSP;
+}
+
+/* An NXLDQ002/003 item: the delete choice follows the settings as it did,
+ * the rest from the name where it is certain; nothing else is known. The
+ * name is "Game · file title" (file_request), so the file title is read. */
+static void upgrade_request(DownloadRequest *r) {
+    memset(&r->delete_nsp, 0, sizeof(*r) - offsetof(DownloadRequest, delete_nsp));
+    r->delete_nsp = QUEUE_DELETE_BY_SETTINGS;
+    const char *file = strstr(r->name, " · ");
+    queue_request_describe(r, file ? file + strlen(" · ") : r->name);
+}
 
 static uint64_t queue_checksum(const void *items, size_t bytes) {
     uint64_t hash = UINT64_C(14695981039346656037);
@@ -51,7 +92,12 @@ static bool valid_download_request(const DownloadRequest *r) {
         !memchr(r->id, 0, sizeof(r->id)) ||
         !r->url[0] || r->app_update || r->source > FILE_1FICHIER ||
         !memchr(r->port_owner, 0, sizeof(r->port_owner)) ||
-        (r->port_owner[0] && !port_owner_valid(r->port_owner)))
+        (r->port_owner[0] && !port_owner_valid(r->port_owner)) ||
+        r->delete_nsp > QUEUE_DELETE_BY_SETTINGS || r->kind > FILE_KIND_ARCHIVE ||
+        r->format >= QUEUE_FORMAT_COUNT ||
+        !memchr(r->version, 0, sizeof(r->version)) ||
+        !memchr(r->game_key, 0, sizeof(r->game_key)) ||
+        !memchr(r->game_title, 0, sizeof(r->game_title)))
         return false;
     if (r->unpack || r->install_local) {
         const char *root = NXLOAD_DOWNLOAD_DIR "/";
@@ -122,19 +168,26 @@ static bool load_download_queue_path(const char *path) {
     if (!file) return false;
     DownloadQueueHeader header = {0};
     DownloadRequest *items = calloc(DOWNLOAD_QUEUE_LIMIT + 1, sizeof(*items));
-    DownloadRequestV2 *older = NULL;
+    void *older = NULL;
+    size_t item_size = sizeof(*items), prefix = 0;
     bool ok = items && fread(&header, sizeof(header), 1, file) == 1;
-    if (ok && !memcmp(header.magic, QUEUE_MAGIC_V2, 8)) ok = (older = calloc(DOWNLOAD_QUEUE_LIMIT + 1, sizeof(*older)));
-    else ok = ok && !memcmp(header.magic, QUEUE_MAGIC, 8);
-    void *read_to = older ? (void *)older : (void *)items;
-    size_t item_size = older ? sizeof(*older) : sizeof(*items);
+    if (ok && !memcmp(header.magic, QUEUE_MAGIC_V2, 8)) {
+        item_size = sizeof(DownloadRequestV2);
+        prefix = offsetof(DownloadRequest, port_owner); // port_owner stays ""
+    } else if (ok && !memcmp(header.magic, QUEUE_MAGIC_V3, 8)) {
+        item_size = prefix = sizeof(DownloadRequestV3);
+    } else ok = ok && !memcmp(header.magic, QUEUE_MAGIC, 8);
+    if (ok && prefix) ok = (older = calloc(DOWNLOAD_QUEUE_LIMIT + 1, item_size));
+    void *read_to = older ? older : (void *)items;
     ok = ok && header.count && header.count <= DOWNLOAD_QUEUE_LIMIT + 1 &&
         header.has_active <= 1 &&
         fread(read_to, item_size, header.count, file) == header.count &&
         fgetc(file) == EOF && !ferror(file) &&
         queue_checksum(read_to, header.count * item_size) == header.checksum;
-    for (size_t i = 0; ok && older && i < header.count; ++i)
-        memcpy(&items[i], &older[i], offsetof(DownloadRequest, port_owner)); // port_owner stays ""
+    for (size_t i = 0; ok && older && i < header.count; ++i) {
+        memcpy(&items[i], (const char *)older + i * item_size, prefix);
+        upgrade_request(&items[i]);
+    }
     free(older);
     for (size_t i = 0; ok && i < header.count; ++i)
         if (!valid_download_request(&items[i])) ok = false;

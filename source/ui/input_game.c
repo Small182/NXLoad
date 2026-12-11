@@ -10,6 +10,8 @@
 #include "app/view.h"
 #include "app/game_page.h"
 #include "app/queue.h"
+#include "app/queue_file.h"
+#include "app/game_files.h"
 #include "app/selection.h"
 #include "ui/toast.h"
 
@@ -27,6 +29,14 @@ static void file_request(CatalogSource source, const GameFile *file, DownloadReq
     strcpy(request->id, file->id);
     strcpy(request->url, file->source == FILE_ROMSHQ_SIGNED ? app.game_sources[CATALOG_ROMSHQ].page : file->url);
     if (request->homebrew_port) port_owner_from_page(app.game_sources[CATALOG_ROMSNS].page, request->port_owner);
+    /* NXLDQ004: what the queue row shows later, from the page model. */
+    FileName parsed;
+    queue_request_describe(request, file->title);
+    request->kind = (uint8_t)game_file_kind(file, &parsed);
+    request->delete_nsp = QUEUE_DELETE_BY_SETTINGS;
+    request->bytes = file->bytes;
+    snprintf(request->game_key, sizeof(request->game_key), "%s", app.favorite_key);
+    snprintf(request->game_title, sizeof(request->game_title), "%s", title);
 }
 
 static size_t marked_total(void) {

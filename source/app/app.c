@@ -13,11 +13,12 @@ App app;
  * R4's SavedFile.bytes and the SD numbers in place of sd_status (+736 bytes on
  * both: 96 x 8 for the sizes, -32 for the header fields; App is not saved),
  * plus R5's GameFile.bytes, the game page marks and focus in place of the
- * tabs (+2416 bytes on both; GameFile is not saved). */
+ * tabs (+2416 bytes on both; GameFile is not saved), plus R5b's NXLDQ004
+ * fields on DownloadRequest (+424 bytes, 26 copies in App: +11024 on both). */
 #if defined(__SWITCH__)
-_Static_assert(sizeof(App) == 82529928, "App changed size");
-_Static_assert(sizeof(DownloadRequest) == 2560, "DownloadRequest changed size");
+_Static_assert(sizeof(App) == 82540952, "App changed size");
+_Static_assert(sizeof(DownloadRequest) == 2984, "DownloadRequest changed size");
 #elif defined(__APPLE__) && defined(__aarch64__)
-_Static_assert(sizeof(App) == 82529448, "App changed size");
-_Static_assert(sizeof(DownloadRequest) == 2560, "DownloadRequest changed size");
+_Static_assert(sizeof(App) == 82540472, "App changed size");
+_Static_assert(sizeof(DownloadRequest) == 2984, "DownloadRequest changed size");
 #endif

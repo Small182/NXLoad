@@ -60,7 +60,7 @@ void start_active_transfer(void) {
     job->port_owner = request->port_owner;
     job->app_update = request->app_update;
     job->delete_rar = app.settings.delete_rar;
-    job->delete_nsp = app.settings.delete_nsp;
+    job->delete_nsp = queue_delete_nsp(request);
     app.speed_time = SDL_GetTicks64();
     app.previous_bytes = 0;
     app.speed = 0;

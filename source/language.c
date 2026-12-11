@@ -379,6 +379,7 @@ static const struct {
     {"Повторити перевірку джерела", "Check the source again"},
     {"Познач файли кнопкою X, щоб додати кілька разом", "Mark files with X to add several at once"},
     {"Позначено %zu", "Marked %zu"},
+    {"Позначені файли тут не встановлюються", "Marked files can't be installed here"},
     {"Позначити все", "Mark all"},
     {"Позначки знято", "Marks cleared"},
     {"Помилка запису NCA", "Could not write the NCA"},

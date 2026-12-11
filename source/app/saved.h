@@ -15,7 +15,8 @@ void start_saved(const char *file, bool unpack);
 /* M5 «Встановити» (R6, README §2.8): A on «Збережені» installs the marked
  * packages, else the focused one. Two rows, «Встановити · 3,4 ГБ» and
  * «Встановити й видалити NSP»; a set of XCI files only has the first.
- * saved_install_start() returns false when the set holds no package. */
+ * saved_install_start() returns false when the set holds no package; true
+ * with a notice and no dialog when files are marked but none is a package. */
 bool saved_install_start(void);
 bool saved_install_open(void);
 void saved_install_close(void);

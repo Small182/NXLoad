@@ -107,14 +107,23 @@ bool saved_install_start(void) {
     install_bytes = 0;
     install_all_xci = true;
     install_skipped = 0;
+    size_t marked = 0;
     for (size_t i = 0; i < app.saved_count; ++i)
         if (saved_file_marked(i)) {
             size_t before = install_total;
+            ++marked;
             install_add(i);
             install_skipped += install_total == before;
         }
-    if (!install_total && app.saved_index < app.saved_count) install_add(app.saved_index);
     install_choice = 0;
+    /* Marks but no package among them: say so, never act on the unmarked
+     * focused file (true: A is handled). */
+    if (marked && !install_total) {
+        install_open = false;
+        strcpy(app.notice, "Позначені файли тут не встановлюються");
+        return true;
+    }
+    if (!install_total && app.saved_index < app.saved_count) install_add(app.saved_index);
     install_open = install_total > 0;
     return install_open;
 }

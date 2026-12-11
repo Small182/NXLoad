@@ -243,7 +243,7 @@ static void row_name(const GameFile *file, enum file_kind kind, const FileName *
     else if (kind == FILE_KIND_UPDATE && name->version[0]) snprintf(out, size, tr("Оновлення %s"), name->version);
     else if (kind == FILE_KIND_UPDATE) snprintf(out, size, "%s", tr("Оновлення"));
     else if (kind == FILE_KIND_DLC && name->name[0] && strcasecmp(name->name, "DLC"))
-        snprintf(out, size, "DLC · %s", name->name);
+        snprintf(out, size, "DLC · %.*s", (int)(size > 8 ? size - 8 : 0), name->name);
     else snprintf(out, size, "%s", tr(file->title));
 }
 

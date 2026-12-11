@@ -332,6 +332,8 @@ static void step_screenshot(bool next) {
 static void open_trailer(size_t index) {
     if (index >= app.trailers.count) return;
     app.trailer_index = index;
+    /* The strip focus follows L / R, so closing leaves it on this trailer. */
+    app.game_layer_index = app.gallery.count + index;
     app.trailer_open = true;
     app.trailer_controls_until = SDL_GetTicks64() + 3000;
     app.trailer_state = trailer_play(app.renderer, app.trailers.urls[index]) ?

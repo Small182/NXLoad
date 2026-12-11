@@ -6,6 +6,7 @@
 
 #include "language.h"
 #include "app/favorites.h"
+#include "app/queue.h"
 #include "app/queue_file.h"
 #include "app/power.h"
 #include "app/selection.h"
@@ -35,7 +36,7 @@
 enum item {
     ITEM_SETTINGS, ITEM_FILTERS, ITEM_SEARCH, ITEM_REFRESH, ITEM_DOWNLOADS,
     ITEM_FAVORITE, ITEM_PAUSE, ITEM_QUEUE_Y, ITEM_UP, ITEM_DOWN, ITEM_UNDO, ITEM_MARK_ALL, ITEM_INVERT,
-    ITEM_SAVED_A, ITEM_SAVED_Y, ITEM_SAVED_ZL, ITEM_RETRY,
+    ITEM_SAVED_A, ITEM_SAVED_Y, ITEM_SAVED_ZL, ITEM_RETRY, ITEM_RETRY_HERE,
     ITEM_SCREEN_OFF, ITEM_UPDATE, ITEM_EXIT,
 };
 
@@ -157,6 +158,8 @@ static size_t items(enum item *list, size_t *nxload) {
         /* Nothing waiting and nothing now: only the undo, if any. */
         bool rows = app.queue_count || now_present();
         if (pause_label()) list[n++] = ITEM_PAUSE;
+        /* A opens another source; the same one is still one press away here. */
+        if (downloads_other_sources()) list[n++] = ITEM_RETRY_HERE;
         if (rows) list[n++] = ITEM_QUEUE_Y;
         if (waiting_row()) {
             list[n++] = ITEM_UP;
@@ -206,6 +209,7 @@ static const char *label(enum item item) {
         if (app.screen == GAME) return game_page_all_marked() ? "Зняти позначки" : "Позначити все";
         return all_marked(queue_side()) ? "Зняти позначки" : "Позначити все";
     case ITEM_RETRY: return "Повторити перевірку джерела";
+    case ITEM_RETRY_HERE: return "Повторити з цього джерела";
     case ITEM_INVERT: return "Обернути позначки";
     case ITEM_SAVED_A: return "Встановити / розпакувати";
     case ITEM_SAVED_Y: return "Видалити з картки…";
@@ -290,6 +294,7 @@ static void act(enum item item) {
         else mark_all(queue);
         break;
     case ITEM_RETRY: game_page_retry(); break;
+    case ITEM_RETRY_HERE: start_active_transfer(); break;
     case ITEM_INVERT: invert_marks(queue); break;
     case ITEM_SCREEN_OFF: darken_download_screen(); break;
     case ITEM_UP: case ITEM_DOWN: break;

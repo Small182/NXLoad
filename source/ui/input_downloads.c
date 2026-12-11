@@ -22,7 +22,8 @@
 #include "app/view.h"
 
 void input_download_choice(u64 buttons) {
-    /* M9: B back to the page, A to «Збережені»; the set is dropped either way. */
+    /* M9: B back to the page, A to «Збережені». A set A made on its own goes
+     * either way; marks the user set with X stay (game_batch_cancel). */
     if (app.batch_count && add_space_is_short()) {
         enum dialog_result result = dialog_input(choose_download_dialog(), buttons);
         if (result == DIALOG_NONE || result == DIALOG_EXTRA) return;

@@ -47,7 +47,9 @@ static uint8_t alternatives(CatalogSource source, uint8_t kind, const char *vers
     return count;
 }
 
-static void file_request(CatalogSource source, const GameFile *file, DownloadRequest *request) {
+/* `queued`: the request goes into the queue, so it counts the other sources
+ * for «Інше джерело»; a lookup (is this file queued?) skips that work. */
+static void file_request(CatalogSource source, const GameFile *file, DownloadRequest *request, bool queued) {
     *request = (DownloadRequest){
         .source = file->source,
         .homebrew_port = romsns_is_homebrew_port(&app.game_sources[CATALOG_ROMSNS])
@@ -66,7 +68,7 @@ static void file_request(CatalogSource source, const GameFile *file, DownloadReq
     snprintf(request->game_key, sizeof(request->game_key), "%s", app.favorite_key);
     snprintf(request->game_title, sizeof(request->game_title), "%s", title);
     request->catalog = (uint8_t)(source + 1);
-    if (request->game_key[0]) request->alternatives = alternatives(source, request->kind, request->version);
+    if (queued && request->game_key[0]) request->alternatives = alternatives(source, request->kind, request->version);
 }
 
 static size_t marked_total(void) {
@@ -87,7 +89,7 @@ static void clear_marks(void) {
 int game_file_queued(CatalogSource source, size_t file) {
     if (file >= app.details[source].count) return 0;
     DownloadRequest request;
-    file_request(source, &app.details[source].files[file], &request);
+    file_request(source, &app.details[source].files[file], &request, false);
     return transfer_queued(&request);
 }
 
@@ -306,7 +308,7 @@ static void add_to_queue(const GameRow *focused) {
         for (size_t i = 0; i < app.details[s].count; ++i)
             if (app.game_marked[s][i]) {
                 DownloadRequest request;
-                file_request((CatalogSource)s, &app.details[s].files[i], &request);
+                file_request((CatalogSource)s, &app.details[s].files[i], &request, true);
                 choose_transfer(&request);
                 add_space_short(false);
                 if (request.homebrew_port) return;
@@ -335,7 +337,7 @@ void game_batch_enqueue(size_t choice) {
         for (size_t i = 0; i < app.details[s].count; ++i) {
             if (!app.game_marked[s][i]) continue;
             DownloadRequest request;
-            file_request((CatalogSource)s, &app.details[s].files[i], &request);
+            file_request((CatalogSource)s, &app.details[s].files[i], &request, true);
             request.install_after_download = choice >= 1;
             if (!request.homebrew_port) request.delete_nsp = choice == 2 ? QUEUE_DELETE_NSP : QUEUE_DELETE_KEEP;
             const char *last = enqueue_transfer_here(&request);

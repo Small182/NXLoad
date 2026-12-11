@@ -354,6 +354,7 @@ static const struct {
     {"Повернути прибране", "Bring back removed"},
     {"Повернуто в чергу: %zu", "Back in the queue: %zu"},
     {"Повторити", "Retry"},
+    {"Повторити з цього джерела", "Retry this source"},
     {"Повторити перевірку джерела", "Check the source again"},
     {"Познач файли кнопкою X, щоб додати кілька разом", "Mark files with X to add several at once"},
     {"Позначено %zu", "Marked %zu"},

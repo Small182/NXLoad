@@ -88,13 +88,15 @@ static int row_kind(const DownloadRequest *row, const FileName *name) {
     return row->kind ? row->kind : (int)name->kind;
 }
 
+/* Kind words of a queue row (FileKind order; an archive has none). */
+static const char *const row_kinds[] = {"", "Base", "Update", "DLC", ""};
+
 /* The row's marks, «Update · NSP», «DLC», «NSP» or empty (NXLDQ004 kind and
  * format; an older row falls back to what its file name says). */
 static void row_marks(const DownloadRequest *row, const FileName *name, char *out, size_t size) {
-    static const char *const kinds[] = {"", "Base", "Update", "DLC", ""};
     static const char *const formats[] = {"", "NSP", "XCI", "NSZ", ""};
     int kind = row_kind(row, name);
-    const char *word = kind >= 0 && kind <= FILE_KIND_ARCHIVE ? kinds[kind] : "";
+    const char *word = kind >= 0 && kind <= FILE_KIND_ARCHIVE ? row_kinds[kind] : "";
     const char *format = row->format && row->format < QUEUE_FORMAT_ARCHIVE ? formats[row->format] : name->format;
     snprintf(out, size, "%s%s%s", word, word[0] && format[0] ? " · " : "", format);
 }
@@ -102,13 +104,12 @@ static void row_marks(const DownloadRequest *row, const FileName *name, char *ou
 /* «Ферма мрії · Update v1.2.0» when the row knows its game and kind, else
  * the name it was queued with. */
 static void row_title(const DownloadRequest *row, const FileName *name, char *out, size_t size) {
-    static const char *const kinds[] = {"", "Base", "Update", "DLC", ""};
     int kind = row_kind(row, name);
     if (!row->game_title[0] || kind < FILE_KIND_BASE || kind > FILE_KIND_DLC) {
         snprintf(out, size, "%s", tr(row->name));
         return;
     }
-    snprintf(out, size, "%.96s · %s%s%.23s", row->game_title, kinds[kind], row->version[0] ? " " : "", row->version);
+    snprintf(out, size, "%.96s · %s%s%.23s", row->game_title, row_kinds[kind], row->version[0] ? " " : "", row->version);
 }
 
 static void draw_tabs(void) {

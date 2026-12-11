@@ -23,7 +23,8 @@ static bool hint_key(const char *name) {
 
 static int hint_single_width(const char *name, int height) {
     if (!strcmp(name, "−") || !strcmp(name, "-")) return height - 4;
-    if (!strcmp(name, "ZL") || !strcmp(name, "ZR") || !strcmp(name, "L3")) return height + 10;
+    if (!strcmp(name, "ZL") || !strcmp(name, "ZR")) return height + 10;
+    if (!strcmp(name, "L3")) return height + 4;
     if ((strlen(name) == 1 && strchr("ABXY", name[0])) ||
         !strcmp(name, "←") || !strcmp(name, "→") ||
         !strcmp(name, "↑") || !strcmp(name, "↓"))
@@ -136,7 +137,7 @@ static SDL_Texture *hint_round_texture(int diameter, SDL_Color ink) {
         int diameter;
         SDL_Color ink, fill;
     } BadgeTexture;
-    static BadgeTexture cache[4];
+    static BadgeTexture cache[8];
     static unsigned replace_index;
     for (size_t i = 0; i < sizeof(cache) / sizeof(cache[0]); ++i) {
         if (cache[i].texture && cache[i].diameter == diameter &&
@@ -200,6 +201,18 @@ static void hint_single_badge(const char *key, int x, int y, int height,
         // Plus stays bold, but like Minus it has no surrounding badge.
         rect(x + width / 2 - 6, y + height / 2 - 1, 13, 3, ink);
         rect(x + width / 2 - 1, y + height / 2 - 6, 3, 13, ink);
+        return;
+    }
+    if (!strcmp(key, "L3")) {
+        /* R6: the left stick pressed, drawn, no text: the stick's rim, its
+         * cap inside, and a down arrow on the cap. */
+        const int circle_y = y - (width - height) / 2, cap = width * 3 / 5;
+        SDL_Texture *rim = hint_round_texture(width, ink);
+        SDL_Texture *top = hint_round_texture(cap, ink);
+        if (rim) SDL_RenderCopy(app.renderer, rim, NULL, &(SDL_Rect){x, circle_y, width, width});
+        int cx = x + (width - cap) / 2, cy = circle_y + (width - cap) / 2;
+        if (top) SDL_RenderCopy(app.renderer, top, NULL, &(SDL_Rect){cx, cy, cap, cap});
+        hint_arrow(cx, cy, cap, cap, "↓", ink);
         return;
     }
     bool arrow = !strcmp(key, "←") || !strcmp(key, "→") ||

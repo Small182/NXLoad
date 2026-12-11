@@ -63,7 +63,8 @@ static void file_request(CatalogSource source, const GameFile *file, DownloadReq
     FileName parsed;
     queue_request_describe(request, file->title);
     request->kind = (uint8_t)game_file_kind(file, &parsed);
-    request->delete_nsp = QUEUE_DELETE_BY_SETTINGS;
+    /* R6: the settings row is gone; only M2 row 3 (below) asks to delete. */
+    request->delete_nsp = QUEUE_DELETE_KEEP;
     request->bytes = file->bytes;
     snprintf(request->game_key, sizeof(request->game_key), "%s", app.favorite_key);
     snprintf(request->game_title, sizeof(request->game_title), "%s", title);

@@ -71,7 +71,7 @@ void respond_to_update(bool install) {
         return;
     }
     DownloadRequest request = {.name = "Оновлення NXLoad", .app_update = true,
-                               .update = app.update_check.build, .delete_nsp = QUEUE_DELETE_BY_SETTINGS};
+                               .update = app.update_check.build, .delete_nsp = QUEUE_DELETE_KEEP};
     strcpy(request.url, app.update_target);
     if (app.download_paused && !app.download_busy) {
         // A paused download must not stall an accepted application update.

@@ -114,9 +114,10 @@ typedef struct {
      * start of this one. delete_nsp is a QueueDelete; kind an enum file_kind
      * (file_name.h); format a QueueFormat. bytes 0 = unknown. game_key is the
      * catalogue key that opens the game's page (make_favorite_key), "" when
-     * unknown; alternatives counts other sources with the same kind of file. */
+     * unknown; alternatives counts other sources with the same kind of file;
+     * catalog is the CatalogSource it came from plus one, 0 = unknown. */
     uint8_t delete_nsp, kind, format, alternatives;
-    uint8_t reserved[4];
+    uint8_t catalog, reserved[3];
     uint64_t bytes;
     char version[24];
     char game_key[CATALOG_TEXT];
@@ -193,6 +194,14 @@ typedef struct {
      * batch_count: files the open dialog acts on (more than one: A acts on
      * the marked set). */
     bool game_layer, game_focus_moved, batch_auto;
+    /* R5b «Інше джерело»: the page was opened from a failed queue item; focus
+     * goes to the same kind (and version) in the next source after `from`,
+     * and B goes back to Downloads. */
+    struct {
+        bool pending, back;
+        uint8_t from, kind;
+        char version[24];
+    } game_want;
     bool game_marked[CATALOG_SOURCE_COUNT][CATALOG_FILE_COUNT];
     size_t game_card, batch_count, game_layer_index;
     size_t screenshot_index;

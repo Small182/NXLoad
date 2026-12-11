@@ -20,8 +20,34 @@
 /* R5 (design README §2.4): the page keeps its focus as (active card, row of
  * that card), so rows that arrive from another source never move it. */
 
+/* What a file is for «Інше джерело»: its kind, and the version for an Update. */
+static uint8_t file_sort(const GameFile *file, char version[24]) {
+    DownloadRequest sorted = {0};
+    FileName parsed;
+    queue_request_describe(&sorted, file->title);
+    uint8_t kind = (uint8_t)game_file_kind(file, &parsed);
+    snprintf(version, 24, "%s", kind == FILE_KIND_UPDATE ? sorted.version : "");
+    return kind;
+}
+
+static bool same_sort(const GameFile *file, uint8_t kind, const char *version) {
+    char have[24];
+    return (kind == FILE_KIND_BASE || kind == FILE_KIND_UPDATE || kind == FILE_KIND_DLC) &&
+           file_sort(file, have) == kind && !strcmp(have, version);
+}
+
+/* Other sources whose page lists a file of the same kind (and version). */
+static uint8_t alternatives(CatalogSource source, uint8_t kind, const char *version) {
+    uint8_t count = 0;
+    for (unsigned s = 0; s < CATALOG_SOURCE_COUNT; ++s) {
+        if (s == source || !app.files_loaded[s]) continue;
+        for (size_t i = 0; i < app.details[s].count; ++i)
+            if (same_sort(&app.details[s].files[i], kind, version)) { ++count; break; }
+    }
+    return count;
+}
+
 static void file_request(CatalogSource source, const GameFile *file, DownloadRequest *request) {
-    (void)source;
     *request = (DownloadRequest){
         .source = file->source,
         .homebrew_port = romsns_is_homebrew_port(&app.game_sources[CATALOG_ROMSNS])
@@ -39,6 +65,8 @@ static void file_request(CatalogSource source, const GameFile *file, DownloadReq
     request->bytes = file->bytes;
     snprintf(request->game_key, sizeof(request->game_key), "%s", app.favorite_key);
     snprintf(request->game_title, sizeof(request->game_title), "%s", title);
+    request->catalog = (uint8_t)(source + 1);
+    if (request->game_key[0]) request->alternatives = alternatives(source, request->kind, request->version);
 }
 
 static size_t marked_total(void) {
@@ -156,6 +184,27 @@ void game_page_settle(void) {
      * drops its marks, so A never queues a file the page does not show. */
     for (unsigned s = 0; s < CATALOG_SOURCE_COUNT; ++s)
         if (cards[s].state != GAME_CARD_READY) memset(app.game_marked[s], 0, sizeof(app.game_marked[s]));
+    if (app.game_want.pending) {
+        /* «Інше джерело»: the same kind (and version) in the next source
+         * after the failed one, in source order. */
+        bool waiting = false;
+        for (unsigned step = 1; step < CATALOG_SOURCE_COUNT && app.game_want.pending; ++step) {
+            unsigned s = (app.game_want.from + step) % CATALOG_SOURCE_COUNT;
+            if (cards[s].state == GAME_CARD_LOADING) { waiting = true; break; }
+            if (cards[s].state != GAME_CARD_READY) continue;
+            for (size_t r = 0; r < count; ++r)
+                if (rows[r].source == s && rows[r].file >= 0 &&
+                    same_sort(&app.details[s].files[rows[r].file], app.game_want.kind, app.game_want.version)) {
+                    app.game_card = s;
+                    game_card_rows(rows, count, s, &first);
+                    app.file_index = r - (size_t)first;
+                    app.game_focus_moved = true;
+                    app.game_want.pending = false;
+                    break;
+                }
+        }
+        if (!waiting) app.game_want.pending = false;
+    }
     if (!app.game_focus_moved) {
         bool settled;
         int focus = game_files_focus(cards, rows, count, &settled);
@@ -419,7 +468,8 @@ void input_game(u64 buttons) {
         if (marked_total()) toast_show(TOAST_INFO, tr("Позначки знято"), NULL, NULL);
         clear_marks();
         app.notice[0] = 0;
-        app.screen = LIBRARY;
+        app.screen = app.game_want.back ? DOWNLOADS : LIBRARY;
+        app.game_want.back = false;
         return;
     }
     if (buttons & HidNpadButton_Y) {

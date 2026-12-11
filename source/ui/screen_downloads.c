@@ -7,6 +7,7 @@
 #include "fichier.h"
 #include "language.h"
 #include "app/file_name.h"
+#include "app/queue_file.h"
 #include "app/selection.h"
 #include "app/transfer_state.h"
 #include "app/units.h"
@@ -39,8 +40,14 @@ bool downloads_failed(void) {
            (app.download.resume_blocked || app.download.keep_queued);
 }
 
+size_t downloads_other_sources(void) {
+    const DownloadRequest *r = &app.active_transfer;
+    return downloads_failed() && r->game_key[0] && r->catalog ? r->alternatives : 0;
+}
+
 const char *downloads_a_word(void) {
-    if (app.download_paused) return downloads_failed() ? "Повторити" : "Продовжити";
+    if (app.download_paused)
+        return !downloads_failed() ? "Продовжити" : downloads_other_sources() ? "Інше джерело" : "Повторити";
     if (network_download_active() && !app.active_transfer.app_update) return "Пауза";
     return NULL;
 }
@@ -71,9 +78,37 @@ static bool archive_format(const FileName *name) {
 /* What the row does when its turn comes: its last stage (pipeline.c). */
 static const char *row_action(const DownloadRequest *row, const FileName *name) {
     if (row->unpack) return "розпакувати";
-    if (row->install_local || row->install_after_download) return "встановити";
+    if (row->install_local || row->install_after_download)
+        return !row->install_local && queue_delete_nsp(row) ? "встановити й видалити" : "встановити";
     if (archive_format(name) && !row->homebrew_port) return "розпакувати";
-    return "лише завантажити";
+    return "завантажити";
+}
+
+static int row_kind(const DownloadRequest *row, const FileName *name) {
+    return row->kind ? row->kind : (int)name->kind;
+}
+
+/* The row's marks, «Update · NSP», «DLC», «NSP» or empty (NXLDQ004 kind and
+ * format; an older row falls back to what its file name says). */
+static void row_marks(const DownloadRequest *row, const FileName *name, char *out, size_t size) {
+    static const char *const kinds[] = {"", "Base", "Update", "DLC", ""};
+    static const char *const formats[] = {"", "NSP", "XCI", "NSZ", ""};
+    int kind = row_kind(row, name);
+    const char *word = kind >= 0 && kind <= FILE_KIND_ARCHIVE ? kinds[kind] : "";
+    const char *format = row->format && row->format < QUEUE_FORMAT_ARCHIVE ? formats[row->format] : name->format;
+    snprintf(out, size, "%s%s%s", word, word[0] && format[0] ? " · " : "", format);
+}
+
+/* «Ферма мрії · Update v1.2.0» when the row knows its game and kind, else
+ * the name it was queued with. */
+static void row_title(const DownloadRequest *row, const FileName *name, char *out, size_t size) {
+    static const char *const kinds[] = {"", "Base", "Update", "DLC", ""};
+    int kind = row_kind(row, name);
+    if (!row->game_title[0] || kind < FILE_KIND_BASE || kind > FILE_KIND_DLC) {
+        snprintf(out, size, "%s", tr(row->name));
+        return;
+    }
+    snprintf(out, size, "%.96s · %s%s%.23s", row->game_title, kinds[kind], row->version[0] ? " " : "", row->version);
 }
 
 static void draw_tabs(void) {
@@ -240,8 +275,18 @@ static void draw_now(void) {
         text(app.small, state, x + head_width, CARD_Y + 30 - small / 2, 300,
              app.download_paused ? theme.text2 : strong);
     }
-    const char *title = app.active_transfer.app_update ? "Оновлення NXLoad" : tr(app.active_transfer.name);
-    text(app.normal, title, x, CARD_Y + 50, right - x - action_room, theme.text);
+    char title[160] = "Оновлення NXLoad", marks[32] = "";
+    int title_x = x;
+    if (!app.active_transfer.app_update) {
+        FileName name;
+        row_format(&app.active_transfer, &name);
+        row_marks(&app.active_transfer, &name, marks, sizeof(marks));
+        row_title(&app.active_transfer, &name, title, sizeof(title));
+        int width = pill(x, CARD_Y + 50 + TTF_FontHeight(app.normal) / 2, marks,
+                         focused ? theme.surface : theme.surface2, theme.text2);
+        if (width) title_x += width + 16;
+    }
+    text(app.normal, title, title_x, CARD_Y + 50, right - title_x - action_room, theme.text);
     if (failed) {
         text(app.normal, tr_result(app.download.result), x, CARD_Y + 96, right - x, theme.text);
         /* The HTTP codes only when the host gave them. */
@@ -250,6 +295,13 @@ static void draw_now(void) {
         if (app.download.http)
             snprintf(detail + strlen(detail), sizeof(detail) - strlen(detail), tr("%sфайл HTTP %ld"),
                      detail[0] ? " · " : "", app.download.http);
+        size_t others = downloads_other_sources();
+        if (others) {
+            static const char *const forms[] = {"ще %zu джерело", "ще %zu джерела", "ще %zu джерел"};
+            char more[48];
+            snprintf(more, sizeof(more), tr(forms[plural_form(others)]), others);
+            snprintf(detail + strlen(detail), sizeof(detail) - strlen(detail), "%s%s", detail[0] ? " · " : "", more);
+        }
         text(app.small, detail, x, CARD_Y + 134, right - x, theme.text3);
         return;
     }
@@ -280,12 +332,16 @@ static void draw_queue_row(size_t i, int y, size_t number, bool focused) {
     x += 96;
     FileName name;
     row_format(row, &name);
-    int width = pill(x, middle, name.format, focused ? theme.surface : theme.surface2, theme.text2);
+    char marks[32], title[160];
+    row_marks(row, &name, marks, sizeof(marks));
+    row_title(row, &name, title, sizeof(title));
+    int width = pill(x, middle, marks, focused ? theme.surface : theme.surface2, theme.text2);
     if (width) x += width + 16;
-    /* «DataNodes · встановити»: the size is not known before the transfer starts. */
-    char right[96];
-    snprintf(right, sizeof(right), "%s%s%s", network_row(row) ? host_label(row->source) : "",
-             network_row(row) ? " · " : "", tr(row_action(row, &name)));
+    /* «DataNodes · 1,1 ГБ · встановити»: no size when the page did not know it. */
+    char right[128], size_text[32] = "";
+    if (row->bytes) format_bytes(size_text, sizeof(size_text), row->bytes);
+    snprintf(right, sizeof(right), "%s%s%s%s%s", network_row(row) ? host_label(row->source) : "",
+             network_row(row) ? " · " : "", size_text, size_text[0] ? " · " : "", tr(row_action(row, &name)));
     int right_width = SDL_min(width_of(app.small, right) + 2, 420);
     right_text(app.small, right, LEFT + WIDTH - 20 - right_width, middle - TTF_FontHeight(app.small) / 2,
                right_width, theme.text2);
@@ -296,10 +352,10 @@ static void draw_queue_row(size_t i, int y, size_t number, bool focused) {
         char size[32], line[64];
         format_bytes(size, sizeof(size), data);
         snprintf(line, sizeof(line), tr("завантажено %s"), size);
-        text(app.normal, tr(row->name), x, y + 6, room, ink);
+        text(app.normal, title, x, y + 6, room, ink);
         text(app.small, line, x, y + 36, room, theme.text2);
     } else {
-        text(app.normal, tr(row->name), x, middle - TTF_FontHeight(app.normal) / 2, room, ink);
+        text(app.normal, title, x, middle - TTF_FontHeight(app.normal) / 2, room, ink);
     }
 }
 

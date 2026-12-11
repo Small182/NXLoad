@@ -6,6 +6,7 @@
 
 #include "language.h"
 #include "app/favorites.h"
+#include "app/queue_file.h"
 #include "app/power.h"
 #include "app/selection.h"
 #include "app/transfer_state.h"
@@ -21,23 +22,24 @@
 #include "ui/input_game.h"
 #include "ui/input_library.h"
 #include "ui/input_settings.h"
+#include "ui/parts.h"
 #include "ui/screen_downloads.h"
 #include "ui/toast.h"
 
 /* Design §2.6, only the actions the app already has, and every action the
  * screen's footer offers for the focused item. Left out (R3 report):
- * «Хост рядка», «Вище» / «Нижче» (no such actions); A, B,
+ * «Хост рядка» (no such action); A, B,
  * L / R and ← / → of the footers (open, back, tabs: moves, not actions), and
  * X «Позначити» on Downloads (marks the row under the panel; the panel has
  * «Позначити все» and «Обернути позначки»). */
 enum item {
     ITEM_SETTINGS, ITEM_FILTERS, ITEM_SEARCH, ITEM_REFRESH, ITEM_DOWNLOADS,
-    ITEM_FAVORITE, ITEM_PAUSE, ITEM_QUEUE_Y, ITEM_UNDO, ITEM_MARK_ALL, ITEM_INVERT,
+    ITEM_FAVORITE, ITEM_PAUSE, ITEM_QUEUE_Y, ITEM_UP, ITEM_DOWN, ITEM_UNDO, ITEM_MARK_ALL, ITEM_INVERT,
     ITEM_SAVED_A, ITEM_SAVED_Y, ITEM_SAVED_ZL, ITEM_RETRY,
     ITEM_SCREEN_OFF, ITEM_UPDATE, ITEM_EXIT,
 };
 
-#define ITEMS 14
+#define ITEMS 16
 #define PANEL_LEFT 896
 #define PANEL_WIDTH 384
 #define ROW 64
@@ -88,6 +90,20 @@ static void refocus(const enum item *list, size_t count) {
 
 static bool queue_side(void) {
     return app.queue_focus;
+}
+
+/* Вище / Нижче: only for a waiting row under the panel («Далі в черзі»). */
+static bool waiting_row(void) {
+    return queue_side() && app.queue_count && !now_focused() && app.queue_index < app.queue_count;
+}
+
+static QueueMove move_state(enum item item) {
+    return queue_move_check(app.queue, app.queue_count, app.queue_index, item == ITEM_UP ? -1 : 1);
+}
+
+/* A grey item: shown, A does nothing. */
+static bool grey(enum item item) {
+    return (item == ITEM_UP || item == ITEM_DOWN) && move_state(item) != QUEUE_MOVE_OK;
 }
 
 /* Y «Вибране» of the footer acts on a game: the catalog's focused one (not
@@ -142,6 +158,10 @@ static size_t items(enum item *list, size_t *nxload) {
         bool rows = app.queue_count || now_present();
         if (pause_label()) list[n++] = ITEM_PAUSE;
         if (rows) list[n++] = ITEM_QUEUE_Y;
+        if (waiting_row()) {
+            list[n++] = ITEM_UP;
+            list[n++] = ITEM_DOWN;
+        }
         if (undo_count()) list[n++] = ITEM_UNDO;
         if (app.queue_count) {
             list[n++] = ITEM_MARK_ALL;
@@ -179,6 +199,8 @@ static const char *label(enum item item) {
     case ITEM_REFRESH: return "Оновити каталоги";
     case ITEM_DOWNLOADS: return "Завантаження";
     case ITEM_QUEUE_Y: return "Скасувати / прибрати…";
+    case ITEM_UP: return "Вище";
+    case ITEM_DOWN: return "Нижче";
     case ITEM_UNDO: return "Повернути прибране";
     case ITEM_MARK_ALL:
         if (app.screen == GAME) return game_page_all_marked() ? "Зняти позначки" : "Позначити все";
@@ -241,6 +263,12 @@ void panel_close(void) {
 
 static void act(enum item item) {
     bool queue = queue_side();
+    if (grey(item)) return;
+    /* A move keeps the panel open: the row can go several places. */
+    if (item == ITEM_UP || item == ITEM_DOWN) {
+        queue_move(app.queue_index, item == ITEM_UP ? -1 : 1);
+        return;
+    }
     open = false;
     switch (item) {
     case ITEM_SETTINGS: toggle_settings(); break;
@@ -264,6 +292,7 @@ static void act(enum item item) {
     case ITEM_RETRY: game_page_retry(); break;
     case ITEM_INVERT: invert_marks(queue); break;
     case ITEM_SCREEN_OFF: darken_download_screen(); break;
+    case ITEM_UP: case ITEM_DOWN: break;
     case ITEM_UPDATE:
         /* The offer dialog of the known build again, as after the check. */
         app.update_offered = true;
@@ -318,10 +347,17 @@ void draw_panel(void) {
         const char *key = glyph(list[i]);
         int keys = key ? hint_glyph_width(key) : 0;
         int middle = y + (ROW - TTF_FontHeight(app.normal)) / 2;
+        /* A grey move says why when it is the Base rule, right where a glyph sits. */
+        bool off = grey(list[i]);
+        const char *why = off && move_state(list[i]) == QUEUE_MOVE_BASE_FIRST ? tr("Спершу база") : NULL;
+        if (why) keys = width_of(app.small, why) + 2;
         /* The label gets every pixel the glyph leaves: no label is cut. */
         text(app.normal, label(list[i]), x + 12, middle, width - 12 - (keys ? keys + 12 : 0),
-             i == focus ? theme.text : theme.text2);
-        if (key) draw_hint_glyph(key, x + width, y + (ROW - 30) / 2, theme.text2);
+             off ? theme.text3 : i == focus ? theme.text : theme.text2);
+        if (why)
+            right_text(app.small, why, x + width - keys, y + (ROW - TTF_FontHeight(app.small)) / 2, keys,
+                       theme.text3);
+        else if (key) draw_hint_glyph(key, x + width, y + (ROW - 30) / 2, theme.text2);
         y += ROW;
     }
     draw_control_hints(app.normal, tr("A  Обрати    B  Закрити"), x, FOOTER_Y, width, theme.text2, HINTS_RIGHT);

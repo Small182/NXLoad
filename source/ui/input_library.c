@@ -91,6 +91,49 @@ void input_filters(u64 buttons) {
     }
 }
 
+/* Opens the game page of one catalogue entry, from the grid or from a failed
+ * queue item (R5b «Інше джерело»). */
+void open_game(const CatalogEntry *entry) {
+    app.active_game = *entry_game(entry);
+    app.active_metadata = entry->metadata;
+    memset(app.game_sources, 0, sizeof(app.game_sources));
+    for (unsigned source = 0; source < CATALOG_SOURCE_COUNT; ++source)
+        if (entry->games[source]) app.game_sources[source] = *entry->games[source];
+    // Determine exclusivity from merged catalog membership, BEFORE
+    // optional ROMsHQ URL guesses are introduced below.
+    app.romsns_only = entry->games[CATALOG_ROMSNS] &&
+                      !entry->games[CATALOG_NSROMS] &&
+                      !entry->games[CATALOG_ROMSHQ];
+    app.romshq_catalog_match = entry->games[CATALOG_ROMSHQ] != NULL;
+    app.show_original = false;
+    app.port_description[0] = 0;
+    memset(&app.details, 0, sizeof(app.details));
+    memset(&app.metadata, 0, sizeof(app.metadata));
+    memset(&app.gallery, 0, sizeof(app.gallery));
+    memset(&app.trailers, 0, sizeof(app.trailers));
+    app.trailer_requested = false;
+    read_game_metadata(&app.metadata, app.active_game.title, entry_title(entry));
+    if (!app.game_sources[CATALOG_ROMSHQ].page[0] &&
+        (app.active_metadata || app.metadata.title[0]))
+        guess_romshq_page(&app.game_sources[CATALOG_ROMSHQ], app.metadata.title[0] ?
+                              app.metadata.title : entry_title(entry));
+    app.gallery_requested = false;
+    update_description();
+    memset(app.files_loaded, 0, sizeof(app.files_loaded));
+    memset(app.file_errors, 0, sizeof(app.file_errors));
+    make_favorite_key(app.favorite_key, entry_title(entry));
+    app.file_index = 0;
+    app.file_scroll = 0;
+    app.screenshot_index = 0;
+    app.game_layer = false;
+    app.game_focus_moved = false;
+    memset(app.game_marked, 0, sizeof(app.game_marked));
+    app.game_card = 0;
+    app.game_layer_index = 0;
+    app.screen = GAME;
+    memset(&app.game_want, 0, sizeof(app.game_want));
+}
+
 void input_library(u64 buttons) {
     if (buttons & HidNpadButton_ZL) {
         app.draft_sort = app.sort;
@@ -135,44 +178,7 @@ void input_library(u64 buttons) {
         rebuild_view(NULL);
     } else if ((buttons & HidNpadButton_A) && !was_genre_focus && !app.genre_focus) {
         if (app.game_count) {
-            const CatalogEntry *entry = &app.entries[app.rows[app.game_index]];
-            app.active_game = *game_at(app.game_index);
-            app.active_metadata = entry->metadata;
-            memset(app.game_sources, 0, sizeof(app.game_sources));
-            for (unsigned source = 0; source < CATALOG_SOURCE_COUNT; ++source)
-                if (entry->games[source]) app.game_sources[source] = *entry->games[source];
-            // Determine exclusivity from merged catalog membership, BEFORE
-            // optional ROMsHQ URL guesses are introduced below.
-            app.romsns_only = entry->games[CATALOG_ROMSNS] &&
-                              !entry->games[CATALOG_NSROMS] &&
-                              !entry->games[CATALOG_ROMSHQ];
-            app.romshq_catalog_match = entry->games[CATALOG_ROMSHQ] != NULL;
-            app.show_original = false;
-            app.port_description[0] = 0;
-            memset(&app.details, 0, sizeof(app.details));
-            memset(&app.metadata, 0, sizeof(app.metadata));
-            memset(&app.gallery, 0, sizeof(app.gallery));
-            memset(&app.trailers, 0, sizeof(app.trailers));
-            app.trailer_requested = false;
-            read_game_metadata(&app.metadata, app.active_game.title, entry_title(entry));
-            if (!app.game_sources[CATALOG_ROMSHQ].page[0] &&
-                (app.active_metadata || app.metadata.title[0]))
-                guess_romshq_page(&app.game_sources[CATALOG_ROMSHQ], app.metadata.title[0] ?
-                                      app.metadata.title : entry_title(entry));
-            app.gallery_requested = false;
-            update_description();
-            memset(app.files_loaded, 0, sizeof(app.files_loaded));
-            memset(app.file_errors, 0, sizeof(app.file_errors));
-            make_favorite_key(app.favorite_key, entry_title(entry));
-            app.file_index = 0;
-            app.file_scroll = 0;
-            app.screenshot_index = 0;
-            app.game_layer = false;
-            app.game_focus_moved = false;
-            memset(app.game_marked, 0, sizeof(app.game_marked));
-            app.game_card = 0;
-            app.game_layer_index = 0;
-            app.screen = GAME;
+            open_game(&app.entries[app.rows[app.game_index]]);
         }
     }
 }

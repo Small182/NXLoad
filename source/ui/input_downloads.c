@@ -16,6 +16,10 @@
 #include "ui/panel.h"
 #include "ui/toast.h"
 #include "ui/input_game.h"
+#include "ui/input_library.h"
+#include "ui/screen_downloads.h"
+#include "app/favorites.h"
+#include "app/view.h"
 
 void input_download_choice(u64 buttons) {
     /* M9: B back to the page, A to «Збережені»; the set is dropped either way. */
@@ -94,6 +98,24 @@ void downloads_undo(void) {
     }
 }
 
+/* «Інше джерело» (R5b): the failed item's game page, focused on the same
+ * kind (and version) in the next source; the item stays until Y. */
+static void other_source(void) {
+    const DownloadRequest *r = &app.active_transfer;
+    char key[CATALOG_TEXT];
+    for (size_t i = 0; i < app.entry_count; ++i) {
+        make_favorite_key(key, entry_title(&app.entries[i]));
+        if (strcmp(key, r->game_key)) continue;
+        open_game(&app.entries[i]);
+        app.game_want.pending = app.game_want.back = true;
+        app.game_want.from = (uint8_t)(r->catalog - 1);
+        app.game_want.kind = r->kind;
+        snprintf(app.game_want.version, sizeof(app.game_want.version), "%s", r->version);
+        return;
+    }
+    toast_show(TOAST_INFO, tr("Гру не знайдено в каталозі"), NULL, NULL);
+}
+
 void input_downloads(u64 buttons) {
     bool queue_side = app.queue_focus;
     if (buttons & HidNpadButton_B) {
@@ -101,6 +123,10 @@ void input_downloads(u64 buttons) {
         return;
     }
     if ((buttons & HidNpadButton_A) && queue_side) {
+        if (downloads_other_sources()) {
+            other_source();
+            return;
+        }
         if (app.download_paused) {
             start_active_transfer();
             return;

@@ -59,7 +59,10 @@ void queue_request_describe(DownloadRequest *r, const char *file_name) {
     else if (!strcmp(name.format, "XCI")) r->format = QUEUE_FORMAT_XCI;
     else if (!strcmp(name.format, "NSZ")) r->format = QUEUE_FORMAT_NSZ;
     else if (!strcmp(name.format, "RAR") || !strcmp(name.format, "ZIP")) r->format = QUEUE_FORMAT_ARCHIVE;
-    snprintf(r->version, sizeof(r->version), "%s", name.kind == FILE_KIND_UPDATE ? name.version : "");
+    /* «v1.2.0» when the name carries the display version, else «v65536». */
+    if (name.kind != FILE_KIND_UPDATE) r->version[0] = '\0';
+    else if (name.display[0]) snprintf(r->version, sizeof(r->version), "v%s", name.display);
+    else snprintf(r->version, sizeof(r->version), "%s", name.version);
 }
 
 bool queue_delete_nsp(const DownloadRequest *r) {
@@ -93,7 +96,7 @@ static bool valid_download_request(const DownloadRequest *r) {
         !r->url[0] || r->app_update || r->source > FILE_1FICHIER ||
         !memchr(r->port_owner, 0, sizeof(r->port_owner)) ||
         (r->port_owner[0] && !port_owner_valid(r->port_owner)) ||
-        r->delete_nsp > QUEUE_DELETE_BY_SETTINGS || r->kind > FILE_KIND_ARCHIVE ||
+        r->delete_nsp > QUEUE_DELETE_BY_SETTINGS || r->kind > FILE_KIND_ARCHIVE || r->catalog > CATALOG_SOURCE_COUNT ||
         r->format >= QUEUE_FORMAT_COUNT ||
         !memchr(r->version, 0, sizeof(r->version)) ||
         !memchr(r->game_key, 0, sizeof(r->game_key)) ||
@@ -213,4 +216,28 @@ static bool load_download_queue_path(const char *path) {
 void load_download_queue(void) {
     if (!load_download_queue_path(DOWNLOAD_QUEUE_PATH))
         load_download_queue_path(DOWNLOAD_QUEUE_BACKUP);
+}
+
+static bool base_before(const DownloadRequest *base, const DownloadRequest *other) {
+    return base->kind == FILE_KIND_BASE && (other->kind == FILE_KIND_UPDATE || other->kind == FILE_KIND_DLC) &&
+           base->game_key[0] && !strcmp(base->game_key, other->game_key);
+}
+
+QueueMove queue_move_check(const DownloadRequest *queue, size_t count, size_t index, int step) {
+    if (index >= count || (step < 0 && index == 0) || (step > 0 && index + 1 >= count)) return QUEUE_MOVE_EDGE;
+    const DownloadRequest *row = &queue[index], *other = &queue[step < 0 ? index - 1 : index + 1];
+    /* Up: the row would pass its Base. Down: the Base would pass its own. */
+    if (step < 0 ? base_before(other, row) : base_before(row, other)) return QUEUE_MOVE_BASE_FIRST;
+    return QUEUE_MOVE_OK;
+}
+
+bool queue_move(size_t index, int step) {
+    if (queue_move_check(app.queue, app.queue_count, index, step) != QUEUE_MOVE_OK) return false;
+    size_t to = step < 0 ? index - 1 : index + 1;
+    DownloadRequest row = app.queue[index];
+    app.queue[index] = app.queue[to];
+    app.queue[to] = row;
+    app.queue_index = to;
+    save_download_queue();
+    return true;
 }

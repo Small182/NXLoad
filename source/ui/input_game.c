@@ -86,6 +86,10 @@ void game_page_settle(void) {
     static GameRow rows[GAME_ROW_CAPACITY];
     size_t count = game_page_rows(cards, rows);
     int first;
+    /* Marks live only on drawn files: a source switched off (or failed)
+     * drops its marks, so A never queues a file the page does not show. */
+    for (unsigned s = 0; s < CATALOG_SOURCE_COUNT; ++s)
+        if (cards[s].state != GAME_CARD_READY) memset(app.game_marked[s], 0, sizeof(app.game_marked[s]));
     if (!app.game_focus_moved) {
         bool settled;
         int focus = game_files_focus(cards, rows, count, &settled);
@@ -153,7 +157,9 @@ void game_batch_enqueue(bool install) {
             file_request((CatalogSource)s, &app.details[s].files[i], &request);
             request.install_after_download = install;
             last = enqueue_transfer(&request);
-            if (!*last || !strcmp(last, "Додано до черги")) ++added;
+            /* A failed save still leaves the file queued: it counts as added. */
+            if (!*last || !strcmp(last, "Додано до черги") || !strcmp(last, "Не вдалося зберегти чергу завантажень"))
+                ++added;
             else {
                 ++refused;
                 refusal = last;
@@ -303,6 +309,8 @@ void input_game(u64 buttons) {
         return;
     }
     if (buttons & HidNpadButton_X) {
+        /* A mark pins the focus: a source that arrives later never moves it. */
+        app.game_focus_moved = true;
         if (zr_held()) mark_source((CatalogSource)app.game_card);
         else if (focused && focused->file < 0) mark_source(focused->source);
         else if (focused) app.game_marked[focused->source][focused->file] ^= true;

@@ -377,13 +377,16 @@ static void draw_set(const GameRow *rows, size_t count) {
     }
     char need[40], free_text[40], line[128];
     format_bytes(free_text, sizeof(free_text), app.sd_free);
-    if (bytes > app.sd_free) {
-        format_bytes(need, sizeof(need), bytes - app.sd_free);
+    /* Free space unread: no verdict. A partial sum is a lower bound, so the
+     * shortfall is drawn with the same «≈» as the total. */
+    if (app.sd_known && bytes > app.sd_free) {
+        size_text(need, sizeof(need), bytes - app.sd_free, partial);
         snprintf(line, sizeof(line), tr("Бракує %s · вільно %s"), need, free_text);
         end_text(app.small, line, SET_X + 20, FILES_Y + ZONE_H - 34, SET_W - 40, theme.error);
     } else {
         snprintf(line, sizeof(line), tr("Потрібно місця: %s"), total);
         end_text(app.small, line, SET_X + 20, FILES_Y + ZONE_H - 56, SET_W - 40, theme.text2);
+        if (!app.sd_known) return;
         snprintf(line, sizeof(line), tr("Вільно: %s"), free_text);
         end_text(app.small, line, SET_X + 20, FILES_Y + ZONE_H - 32, SET_W - 40, theme.text2);
     }

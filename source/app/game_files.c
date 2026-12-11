@@ -47,14 +47,14 @@ static void build_card(const GameSourceInput *in, GameCard *card) {
             if (!card->base_bytes) card->base_bytes = file->bytes;
             card->slot[GAME_SLOT_BASE] = true;
         } else if (kind == FILE_KIND_UPDATE) {
-            if (!card->slot[GAME_SLOT_UPDATE]) card->update_bytes = file->bytes;
-            card->slot[GAME_SLOT_UPDATE] = true;
-            /* The first update in page order: which one is newest is not
-             * decided yet (README §2.4, DEC-5 №4). */
-            if (name.version[0] && !card->update_version[0]) {
+            /* The first update in page order, its size and version together:
+             * which one is newest is not decided yet (README §2.4, DEC-5 №4). */
+            if (!card->slot[GAME_SLOT_UPDATE]) {
+                card->update_bytes = file->bytes;
                 snprintf(card->update_version, sizeof(card->update_version), "%s", name.version);
                 snprintf(card->update_display, sizeof(card->update_display), "%s", name.display);
             }
+            card->slot[GAME_SLOT_UPDATE] = true;
         } else if (kind == FILE_KIND_DLC) {
             card->slot[GAME_SLOT_DLC] = true;
             ++card->dlc_count;

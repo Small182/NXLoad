@@ -11,11 +11,13 @@ App app;
  * F1's FichierJob fields keep_queued, stage_archive, curl_code and message
  * (200 bytes; FichierJob is not saved, the queue file is unchanged), plus
  * R4's SavedFile.bytes and the SD numbers in place of sd_status (+736 bytes on
- * both: 96 x 8 for the sizes, -32 for the header fields; App is not saved). */
+ * both: 96 x 8 for the sizes, -32 for the header fields; App is not saved),
+ * plus R5's GameFile.bytes, the game page marks and focus in place of the
+ * tabs (+2416 bytes on both; GameFile is not saved). */
 #if defined(__SWITCH__)
-_Static_assert(sizeof(App) == 82527512, "App changed size");
+_Static_assert(sizeof(App) == 82529928, "App changed size");
 _Static_assert(sizeof(DownloadRequest) == 2560, "DownloadRequest changed size");
 #elif defined(__APPLE__) && defined(__aarch64__)
-_Static_assert(sizeof(App) == 82527032, "App changed size");
+_Static_assert(sizeof(App) == 82529448, "App changed size");
 _Static_assert(sizeof(DownloadRequest) == 2560, "DownloadRequest changed size");
 #endif

@@ -189,9 +189,17 @@ void draw_installer_dialog(void) {
 
 const Dialog *choose_download_dialog(void) {
     static Dialog dialog;
+    static char title[CATALOG_TEXT + 48];
     bool unpack = app.draft_transfer.unpack;
+    /* R5: several marked files on the game page: one dialog for the set. */
+    if (app.batch_count > 1) {
+        unsigned form = plural_form(app.batch_count);
+        snprintf(title, sizeof(title), tr(form == 0 ? "%s · %zu файл" : form == 1 ? "%s · %zu файли" : "%s · %zu файлів"),
+                 app.active_metadata ? app.active_metadata->title : app.active_game.title, app.batch_count);
+    }
     dialog = (Dialog){
-        .kind = DIALOG_ORDINARY, .title = "Дія з файлом", .lines = {app.draft_transfer.name},
+        .kind = DIALOG_ORDINARY, .title = app.batch_count > 1 ? title : "Дія з файлом",
+        .lines = {app.batch_count > 1 ? "Кожен файл стане в чергу окремо, з однаковою дією." : app.draft_transfer.name},
         .rows = {unpack ? "Розпакувати" : "Завантажити",
                  unpack ? "Розпакувати й встановити" : "Завантажити й встановити"},
         .row_count = 2, .row = &app.download_choice, .back = "Назад", .action = "Обрати",

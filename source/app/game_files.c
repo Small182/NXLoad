@@ -1,0 +1,109 @@
+#define _GNU_SOURCE
+#include "game_files.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum file_kind game_file_kind(const GameFile *file, FileName *name) {
+    FileName local;
+    if (!name) name = &local;
+    parse_file_name(file->title, name);
+    /* The catalog strips ".nsp" from link texts (catalog.c strip_nsp_suffix):
+     * "Game [0100…000][v0]" is read as the NSP it names. */
+    if (!name->format[0] && strlen(file->title) + 5 <= sizeof(file->title)) {
+        char nsp[sizeof(file->title) + 4];
+        snprintf(nsp, sizeof(nsp), "%s.nsp", file->title);
+        parse_file_name(nsp, name);
+        if (name->kind == FILE_KIND_NONE) parse_file_name(file->title, name);
+    }
+    if (name->kind == FILE_KIND_BASE || name->kind == FILE_KIND_UPDATE || name->kind == FILE_KIND_DLC)
+        return name->kind;
+    if (!strcmp(file->title, "Базова гра")) return FILE_KIND_BASE;
+    if (!strcmp(file->title, "Оновлення")) return FILE_KIND_UPDATE;
+    if (!strcmp(file->title, "DLC")) return FILE_KIND_DLC;
+    return FILE_KIND_NONE;
+}
+
+static void build_card(const GameSourceInput *in, GameCard *card) {
+    memset(card, 0, sizeof(*card));
+    if (!in->enabled) { card->state = GAME_CARD_DISABLED; return; }
+    if (!in->in_catalog) { card->state = GAME_CARD_NOT_IN_CATALOG; return; }
+    if (!in->count) {
+        card->state = !in->loaded ? GAME_CARD_LOADING :
+                      in->error && in->error[0] ? GAME_CARD_ERROR : GAME_CARD_NO_FILES;
+        return;
+    }
+    card->state = GAME_CARD_READY;
+    card->file_count = in->count;
+    for (size_t i = 0; i < in->count; ++i) {
+        const GameFile *file = &in->files[i];
+        FileName name;
+        enum file_kind kind = game_file_kind(file, &name);
+        if (file->bytes) card->total_bytes += file->bytes;
+        else card->total_partial = true;
+        if (in->marked && in->marked[i]) ++card->marked;
+        if (kind == FILE_KIND_BASE) {
+            if (!card->base_bytes) card->base_bytes = file->bytes;
+            card->slot[GAME_SLOT_BASE] = true;
+        } else if (kind == FILE_KIND_UPDATE) {
+            if (!card->slot[GAME_SLOT_UPDATE]) card->update_bytes = file->bytes;
+            card->slot[GAME_SLOT_UPDATE] = true;
+            /* The first update in page order: which one is newest is not
+             * decided yet (README §2.4, DEC-5 №4). */
+            if (name.version[0] && !card->update_version[0]) {
+                snprintf(card->update_version, sizeof(card->update_version), "%s", name.version);
+                snprintf(card->update_display, sizeof(card->update_display), "%s", name.display);
+            }
+        } else if (kind == FILE_KIND_DLC) {
+            card->slot[GAME_SLOT_DLC] = true;
+            ++card->dlc_count;
+        }
+    }
+}
+
+size_t game_files_build(const GameSourceInput input[CATALOG_SOURCE_COUNT],
+                        GameCard cards[CATALOG_SOURCE_COUNT],
+                        GameRow rows[GAME_ROW_CAPACITY]) {
+    size_t count = 0;
+    for (unsigned s = 0; s < CATALOG_SOURCE_COUNT; ++s) {
+        build_card(&input[s], &cards[s]);
+        if (cards[s].state != GAME_CARD_READY) continue;
+        size_t files = input[s].count > CATALOG_FILE_COUNT ? CATALOG_FILE_COUNT : input[s].count;
+        if (files >= 2) rows[count++] = (GameRow){(CatalogSource)s, -1, FILE_KIND_NONE};
+        for (size_t i = 0; i < files; ++i)
+            rows[count++] = (GameRow){(CatalogSource)s, (int)i, game_file_kind(&input[s].files[i], NULL)};
+    }
+    return count;
+}
+
+int game_files_first_row(const GameRow rows[], size_t count, CatalogSource source) {
+    for (size_t i = 0; i < count; ++i)
+        if (rows[i].source == source) return (int)i;
+    return -1;
+}
+
+static unsigned type_count(const GameCard *card) {
+    return (unsigned)card->slot[GAME_SLOT_BASE] + card->slot[GAME_SLOT_UPDATE] + card->slot[GAME_SLOT_DLC];
+}
+
+int game_files_focus(const GameCard cards[CATALOG_SOURCE_COUNT],
+                     const GameRow rows[], size_t count, bool *settled) {
+    bool loading = false;
+    for (unsigned s = 0; s < CATALOG_SOURCE_COUNT; ++s)
+        if (cards[s].state == GAME_CARD_LOADING) loading = true;
+    if (settled) *settled = !loading;
+    if (!count) return -1;
+    for (unsigned s = 0; s < CATALOG_SOURCE_COUNT; ++s)
+        if (cards[s].state == GAME_CARD_READY && type_count(&cards[s]) == GAME_SLOT_COUNT)
+            return game_files_first_row(rows, count, (CatalogSource)s);
+    unsigned best = 0;
+    int row = -1;
+    for (unsigned s = 0; s < CATALOG_SOURCE_COUNT; ++s) {
+        int first = game_files_first_row(rows, count, (CatalogSource)s);
+        if (first < 0) continue;
+        unsigned types = type_count(&cards[s]);
+        if (row < 0 || types > best) { best = types; row = first; }
+    }
+    return row;
+}

@@ -14,12 +14,21 @@
 #include "language.h"
 #include "ui/panel.h"
 #include "ui/toast.h"
+#include "ui/input_game.h"
 
 void input_download_choice(u64 buttons) {
     switch (dialog_input(choose_download_dialog(), buttons)) {
-    case DIALOG_BACK: app.choose_download = false; break;
+    case DIALOG_BACK:
+        app.choose_download = false;
+        game_batch_cancel();
+        break;
     case DIALOG_ACTION:
         app.choose_download = false;
+        /* R5: from the game page every marked file takes the one choice. */
+        if (app.batch_count) {
+            game_batch_enqueue(app.download_choice == 1);
+            break;
+        }
         app.draft_transfer.install_after_download = app.download_choice == 1;
         strcpy(app.notice, enqueue_transfer(&app.draft_transfer));
         break;

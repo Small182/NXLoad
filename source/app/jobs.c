@@ -98,7 +98,7 @@ void pump_index(void) {
     }
     CatalogIndexJob *job = &app.index_job;
     CatalogIndex *index = &app.catalogs[job->source];
-    bool game_request = app.gallery_busy || (app.game_tab == GAME_MEDIA && !app.gallery_requested);
+    bool game_request = app.gallery_busy || !app.gallery_requested;
     for (unsigned source = 0; source < CATALOG_SOURCE_COUNT; ++source)
         game_request |= app.catalog_busy[source];
     game_request &= app.screen == GAME;

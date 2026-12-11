@@ -27,10 +27,9 @@ bool use_romsns_page_media(void) {
 }
 
 void request_game_files(void) {
-    if (app.screen != GAME || app.game_tab == GAME_OVERVIEW) return;
-    if (app.game_tab == GAME_MEDIA && use_romsns_page_media()) return;
+    /* R5: the page is the files screen, so every source is read on open. */
+    if (app.screen != GAME) return;
     for (unsigned source = 0; source < CATALOG_SOURCE_COUNT; ++source) {
-        if (app.game_tab == GAME_MEDIA && source != CATALOG_ROMSHQ) continue;
         if (!app.settings.source_enabled[source] || app.files_loaded[source] || app.catalog_busy[source] ||
             !app.game_sources[source].page[0]) continue;
         CatalogJob *job = &app.pending[source];
@@ -68,12 +67,13 @@ void pump_file_sizes(void) {
                     GameFile *file = &details->files[i];
                     if (!same_file(file, &app.size_job.file)) continue;
                     if (app.size_job.file.size[0]) strcpy(file->size, app.size_job.file.size);
+                    file->bytes = app.size_job.file.bytes;
                     file->size_checked = true;
                 }
             }
         }
     }
-    if (app.screen != GAME || app.game_tab != GAME_FILES || network_download_active()) return;
+    if (app.screen != GAME || network_download_active()) return;
     for (unsigned source = 0; source < CATALOG_SOURCE_COUNT; ++source) {
         if (!app.settings.source_enabled[source]) continue;
         GameDetails *details = &app.details[source];
@@ -121,10 +121,8 @@ void pump_gallery(void) {
             }
         }
     }
-    if (app.screen == GAME &&
-        (port_media || (romshq_site && missing_description) ||
-         app.game_tab == GAME_MEDIA) &&
-        !app.gallery_busy && !app.gallery_requested) {
+    /* R5: the page shows «Опис і медіа · N», so the frames are asked for on open. */
+    if (app.screen == GAME && !app.gallery_busy && !app.gallery_requested) {
         memset(job, 0, sizeof(*job));
         atomic_init(&job->cancel, false);
         strcpy(job->page, app.active_game.page);
@@ -163,8 +161,7 @@ void pump_trailers(void) {
         if (!atomic_load(&job->cancel) && !strcmp(job->page, app.active_game.page))
             app.trailers = job->result;
     }
-    if (app.screen != GAME || app.game_tab != GAME_MEDIA ||
-        app.trailer_busy || app.trailer_requested) return;
+    if (app.screen != GAME || app.trailer_busy || app.trailer_requested) return;
     memset(job, 0, sizeof(*job));
     atomic_init(&job->cancel, false);
     strcpy(job->page, app.active_game.page);
@@ -239,24 +236,34 @@ bool guess_romshq_page(Game *game, const char *title) {
     return true;
 }
 
-size_t file_rows(FileRow rows[CATALOG_SOURCE_COUNT * (CATALOG_FILE_COUNT + 2)]) {
-    size_t count = 0;
-    for (unsigned i = 0; i < CATALOG_SOURCE_COUNT; ++i) {
-        if (!app.settings.source_enabled[i]) continue;
-        CatalogSource source = (CatalogSource)i;
-        rows[count++] = (FileRow){true, NULL, source_name(source)};
-        const GameDetails *details = &app.details[source];
-        if (details->count) {
-            for (size_t j = 0; j < details->count; ++j)
-                rows[count++] = (FileRow){false, &details->files[j], details->files[j].title};
-        } else {
-            const char *status = !app.game_sources[source].page[0] ? "Гри немає в каталозі" :
-                !app.files_loaded[source] ? "Перевірка файлів…" :
-                app.file_errors[source][0] ? app.file_errors[source] : "Файлів немає";
-            rows[count++] = (FileRow){false, NULL, status};
+void game_page_input(GameSourceInput input[CATALOG_SOURCE_COUNT]) {
+    for (unsigned s = 0; s < CATALOG_SOURCE_COUNT; ++s)
+        input[s] = (GameSourceInput){
+            .enabled = app.settings.source_enabled[s],
+            .in_catalog = app.game_sources[s].page[0] != 0,
+            .loaded = app.files_loaded[s],
+            .error = app.file_errors[s],
+            .files = app.details[s].files,
+            .count = app.details[s].count,
+            .marked = app.game_marked[s],
+        };
+}
+
+size_t game_page_rows(GameCard cards[CATALOG_SOURCE_COUNT], GameRow rows[GAME_ROW_CAPACITY]) {
+    GameSourceInput input[CATALOG_SOURCE_COUNT];
+    game_page_input(input);
+    return game_files_build(input, cards, rows);
+}
+
+size_t game_card_rows(const GameRow rows[], size_t count, size_t card, int *first) {
+    size_t n = 0;
+    *first = -1;
+    for (size_t i = 0; i < count; ++i)
+        if (rows[i].source == (CatalogSource)card) {
+            if (*first < 0) *first = (int)i;
+            ++n;
         }
-    }
-    return count;
+    return n;
 }
 
 void update_description(void) {

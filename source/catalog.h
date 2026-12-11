@@ -4,6 +4,7 @@
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <time.h>
 #include <curl/curl.h>
 #include "fichier.h"
@@ -44,6 +45,7 @@ typedef struct {
     char url[CATALOG_URL];
     GameFileSource source;
     char size[32];
+    uint64_t bytes; /* the probed size, 0 = unknown (R5: totals use known sizes only) */
     bool size_checked;
 } GameFile;
 

@@ -79,7 +79,6 @@ typedef enum {
 #define COMPACT_BACK_WIDTH 112
 #define SD_STATUS_WIDTH 240
 #define SD_STATUS_GAP 50
-typedef enum { GAME_OVERVIEW, GAME_MEDIA, GAME_FILES } GameTab;
 typedef enum { SORT_RATING, SORT_NAME, SORT_RELEASE, SORT_ADDED, SORT_COUNT } SortMode;
 
 enum { WORKER_PRIORITY = 0x2c, STORAGE_WORKER_PRIORITY = 0x30 };
@@ -97,12 +96,6 @@ static const char *const genre_names[] = {
 static const size_t genre_tabs[] = {0, 1, 2, 13, 11, 12, 17, FAVORITES_TAB};
 static const int tab_widths[] = {96, 122, 137, 104, 178, 125, 145, 169};
 #define TAB_COUNT (sizeof(genre_tabs) / sizeof(genre_tabs[0]))
-
-typedef struct {
-    bool heading;
-    const GameFile *file;
-    const char *label;
-} FileRow;
 
 typedef struct {
     char file[256];
@@ -177,7 +170,15 @@ typedef struct {
     char index_notice[CATALOG_SOURCE_COUNT][CATALOG_TEXT], settings_notice[192], update_notice[192];
     Game active_game, game_sources[CATALOG_SOURCE_COUNT];
     const CatalogMetadata *active_metadata;
-    GameTab game_tab;
+    /* The game page (R5, design §2.4): one page, no tabs. game_card is the
+     * source whose files are listed; game_marked the ticks per source and
+     * file; game_layer the L3 «Опис і медіа» layer; game_focus_moved: the
+     * user moved focus, so the page no longer moves it when files arrive;
+     * batch_count: files the open dialog acts on (more than one: A acts on
+     * the marked set). */
+    bool game_layer, game_focus_moved, batch_auto;
+    bool game_marked[CATALOG_SOURCE_COUNT][CATALOG_FILE_COUNT];
+    size_t game_card, batch_count, game_layer_index;
     size_t screenshot_index;
     int description_scroll;
     bool show_original, fullscreen_shot;

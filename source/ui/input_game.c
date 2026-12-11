@@ -10,50 +10,168 @@
 #include "app/view.h"
 #include "app/game_page.h"
 #include "app/queue.h"
+#include "app/selection.h"
+#include "ui/toast.h"
 
-static void select_file_action(const GameFile *file) {
-    DownloadRequest request = {
+/* R5 (design README §2.4): the page keeps its focus as (active card, row of
+ * that card), so rows that arrive from another source never move it. */
+
+static void file_request(CatalogSource source, const GameFile *file, DownloadRequest *request) {
+    (void)source;
+    *request = (DownloadRequest){
         .source = file->source,
         .homebrew_port = romsns_is_homebrew_port(&app.game_sources[CATALOG_ROMSNS])
     };
     const char *title = app.active_metadata ? app.active_metadata->title : app.active_game.title;
-    snprintf(request.name, sizeof(request.name), "%.120s · %.64s", title, tr(file->title));
-    strcpy(request.id, file->id);
-    strcpy(request.url, file->source == FILE_ROMSHQ_SIGNED ? app.game_sources[CATALOG_ROMSHQ].page : file->url);
-    if (request.homebrew_port) port_owner_from_page(app.game_sources[CATALOG_ROMSNS].page, request.port_owner);
-    choose_transfer(&request);
+    snprintf(request->name, sizeof(request->name), "%.120s · %.64s", title, tr(file->title));
+    strcpy(request->id, file->id);
+    strcpy(request->url, file->source == FILE_ROMSHQ_SIGNED ? app.game_sources[CATALOG_ROMSHQ].page : file->url);
+    if (request->homebrew_port) port_owner_from_page(app.game_sources[CATALOG_ROMSNS].page, request->port_owner);
 }
 
-static void enter_game_files(void) {
-    app.game_tab = GAME_FILES;
+static size_t marked_total(void) {
+    size_t marked = 0;
+    for (unsigned s = 0; s < CATALOG_SOURCE_COUNT; ++s)
+        for (size_t i = 0; i < app.details[s].count; ++i) marked += app.game_marked[s][i];
+    return marked;
 }
 
-static void move_file_selection(u64 buttons) {
-    FileRow rows[CATALOG_SOURCE_COUNT * (CATALOG_FILE_COUNT + 2)];
-    size_t count = file_rows(rows);
-    if (!count) return;
-    size_t index = SDL_min(app.file_index, count - 1);
-    if (!rows[index].file || (buttons & (up_buttons | down_buttons))) {
-        size_t candidate = index;
-        if (rows[index].file) candidate = move(index, count, buttons);
-        while (candidate < count && !rows[candidate].file) {
-            if (buttons & up_buttons) {
-                if (candidate == 0) break;
-                --candidate;
-            } else ++candidate;
+static void clear_marks(void) {
+    memset(app.game_marked, 0, sizeof(app.game_marked));
+    app.batch_count = 0;
+    app.batch_auto = false;
+}
+
+/* X on «Усе з …» and ZR+X: all files of the source, or none when all were. */
+static void mark_source(CatalogSource source) {
+    size_t count = app.details[source].count, marked = 0;
+    for (size_t i = 0; i < count; ++i) marked += app.game_marked[source][i];
+    for (size_t i = 0; i < count; ++i) app.game_marked[source][i] = marked != count;
+}
+
+void game_page_mark_all(void) {
+    mark_source((CatalogSource)app.game_card);
+}
+
+bool game_page_all_marked(void) {
+    size_t count = app.details[app.game_card].count;
+    if (!count) return false;
+    for (size_t i = 0; i < count; ++i)
+        if (!app.game_marked[app.game_card][i]) return false;
+    return true;
+}
+
+bool game_page_failed(void) {
+    GameCard cards[CATALOG_SOURCE_COUNT];
+    static GameRow rows[GAME_ROW_CAPACITY];
+    game_page_rows(cards, rows);
+    return cards[app.game_card].state == GAME_CARD_ERROR;
+}
+
+/* «Повторити»: the existing request path reads the source again. */
+void game_page_retry(void) {
+    CatalogSource source = (CatalogSource)app.game_card;
+    if (app.catalog_busy[source]) return;
+    memset(app.game_marked[source], 0, sizeof(app.game_marked[source]));
+    app.files_loaded[source] = false;
+    app.file_errors[source][0] = 0;
+    app.details[source].count = 0;
+}
+
+/* Every frame: focus on open (README §2.4), once more when the sources
+ * settle unless the user moved it; then keep the row in view. */
+void game_page_settle(void) {
+    if (app.screen != GAME) return;
+    GameCard cards[CATALOG_SOURCE_COUNT];
+    static GameRow rows[GAME_ROW_CAPACITY];
+    size_t count = game_page_rows(cards, rows);
+    int first;
+    if (!app.game_focus_moved) {
+        bool settled;
+        int focus = game_files_focus(cards, rows, count, &settled);
+        if (focus >= 0) {
+            app.game_card = rows[focus].source;
+            game_card_rows(rows, count, app.game_card, &first);
+            app.file_index = (size_t)(focus - first);
+        } else if (settled) {
+            /* No source has files: «Повторити» of the first failed source
+             * holds the focus, so A has something to act on. */
+            for (unsigned s = 0; s < CATALOG_SOURCE_COUNT; ++s)
+                if (cards[s].state == GAME_CARD_ERROR) { app.game_card = s; break; }
         }
-        if (candidate < count && rows[candidate].file) index = candidate;
     }
-    app.file_index = index;
-    if (buttons & (up_buttons | down_buttons)) {
-        int top = (int)index * FILE_STEP;
-        int bottom = top + FILE_STEP;
-        if (index && rows[index - 1].heading) top -= FILE_STEP;
-        app.file_scroll = clamp_file_scroll(SDL_clamp(app.file_scroll,
-            bottom - (FILE_LIST_BOTTOM - FILE_LIST_Y), top), count);
+    size_t shown = game_card_rows(rows, count, app.game_card, &first);
+    if (!shown) {
+        app.file_index = 0;
+        app.file_scroll = 0;
+        return;
     }
-    if ((buttons & HidNpadButton_A) && rows[index].file)
-        select_file_action(rows[index].file);
+    if (app.file_index >= shown) app.file_index = shown - 1;
+    if ((int)app.file_index < app.file_scroll) app.file_scroll = (int)app.file_index;
+    if ((int)app.file_index >= app.file_scroll + 4) app.file_scroll = (int)app.file_index - 3;
+    app.file_scroll = SDL_clamp(app.file_scroll, 0, SDL_max(0, (int)shown - 4));
+}
+
+/* A: the marked files, else the focused row («Усе з» = all of its source).
+ * One file opens today's dialog; several open it once for the whole set. */
+static void add_to_queue(const GameRow *focused) {
+    if (!marked_total()) {
+        if (!focused) return;
+        if (focused->file >= 0) {
+            app.game_marked[focused->source][focused->file] = true;
+        } else {
+            mark_source(focused->source);
+        }
+        app.batch_auto = true;
+    }
+    app.batch_count = marked_total();
+    for (unsigned s = 0; s < CATALOG_SOURCE_COUNT; ++s)
+        for (size_t i = 0; i < app.details[s].count; ++i)
+            if (app.game_marked[s][i]) {
+                DownloadRequest request;
+                file_request((CatalogSource)s, &app.details[s].files[i], &request);
+                choose_transfer(&request);
+                return;
+            }
+}
+
+void game_batch_cancel(void) {
+    if (app.batch_auto) memset(app.game_marked, 0, sizeof(app.game_marked));
+    app.batch_count = 0;
+    app.batch_auto = false;
+}
+
+/* The dialog's choice for every marked file, in page order. Refusals
+ * («уже в черзі», «черга заповнена») collapse into one toast. */
+void game_batch_enqueue(bool install) {
+    size_t total = app.batch_count, added = 0, refused = 0;
+    const char *last = "", *refusal = NULL;
+    for (unsigned s = 0; s < CATALOG_SOURCE_COUNT; ++s)
+        for (size_t i = 0; i < app.details[s].count; ++i) {
+            if (!app.game_marked[s][i]) continue;
+            DownloadRequest request;
+            file_request((CatalogSource)s, &app.details[s].files[i], &request);
+            request.install_after_download = install;
+            last = enqueue_transfer(&request);
+            if (!*last || !strcmp(last, "Додано до черги")) ++added;
+            else {
+                ++refused;
+                refusal = last;
+            }
+        }
+    clear_marks();
+    if (total <= 1) {
+        strcpy(app.notice, last);
+        return;
+    }
+    if (added) snprintf(app.notice, sizeof(app.notice), tr("Додано до черги: %zu"), added);
+    else app.notice[0] = 0;
+    if (refused == 1) toast_show(TOAST_ERROR, tr(refusal), NULL, NULL);
+    else if (refused) {
+        char line[96];
+        snprintf(line, sizeof(line), tr("Не додано: %zu · %s"), refused, tr(refusal));
+        toast_show(TOAST_ERROR, line, NULL, NULL);
+    }
 }
 
 static bool scroll_description(int delta) {
@@ -110,19 +228,51 @@ void input_fullscreen_shot(u64 buttons) {
     if (buttons & HidNpadButton_B) app.fullscreen_shot = false;
     else if (buttons & (left_buttons | HidNpadButton_L)) step_screenshot(false);
     else if (buttons & (right_buttons | HidNpadButton_R)) step_screenshot(true);
+    app.game_layer_index = app.screenshot_index;
+}
+
+/* The L3 layer: ↑/↓ the description, ←/→ the frames and trailers, A opens. */
+static void input_game_layer(u64 buttons) {
+    size_t media = app.gallery.count + app.trailers.count;
+    if (buttons & (HidNpadButton_B | HidNpadButton_StickL)) {
+        app.game_layer = false;
+        return;
+    }
+    if ((buttons & HidNpadButton_X) && app.metadata.original[0] &&
+        !(app.port_description[0] && use_romsns_page_media())) {
+        app.show_original = !app.show_original;
+        update_description();
+    }
+    if (buttons & up_buttons) scroll_description(-25);
+    if (buttons & down_buttons) scroll_description(25);
+    if ((buttons & left_buttons) && app.game_layer_index) --app.game_layer_index;
+    if ((buttons & right_buttons) && app.game_layer_index + 1 < media) ++app.game_layer_index;
+    if (app.game_layer_index < app.gallery.count) app.screenshot_index = app.game_layer_index;
+    if ((buttons & HidNpadButton_A) && app.game_layer_index < media) {
+        if (app.game_layer_index < app.gallery.count) app.fullscreen_shot = true;
+        else open_trailer(app.game_layer_index - app.gallery.count);
+    }
 }
 
 void input_game(u64 buttons) {
+    if (app.game_layer) {
+        input_game_layer(buttons);
+        return;
+    }
+    GameCard cards[CATALOG_SOURCE_COUNT];
+    static GameRow rows[GAME_ROW_CAPACITY];
+    size_t count = game_page_rows(cards, rows);
+    int first;
+    size_t shown = game_card_rows(rows, count, app.game_card, &first);
+    const GameRow *focused = shown ? &rows[first + (int)SDL_min(app.file_index, shown - 1)] : NULL;
     if (buttons & HidNpadButton_B) {
-        if (app.game_tab == GAME_FILES) {
-            app.game_tab = GAME_OVERVIEW;
-            return;
-        }
         for (unsigned source = 0; source < CATALOG_SOURCE_COUNT; ++source)
             if (app.catalog_busy[source]) atomic_store(&app.pending[source].cancel, true);
         if (app.gallery_busy) atomic_store(&app.gallery_job.cancel, true);
         if (app.trailer_busy) atomic_store(&app.trailer_job.cancel, true);
         if (app.size_job.busy) atomic_store(&app.size_job.cancel, true);
+        if (marked_total()) toast_show(TOAST_INFO, tr("Позначки знято"), NULL, NULL);
+        clear_marks();
         app.notice[0] = 0;
         app.screen = LIBRARY;
         return;
@@ -134,30 +284,32 @@ void input_game(u64 buttons) {
         } else strcpy(app.notice, "Не вдалося зберегти «Вибране»");
         return;
     }
-    if (buttons & (left_buttons | right_buttons)) {
-        if ((buttons & left_buttons) && app.game_tab > GAME_OVERVIEW) --app.game_tab;
-        if ((buttons & right_buttons) && app.game_tab < GAME_FILES) ++app.game_tab;
+    if (buttons & HidNpadButton_StickL) {
+        app.game_layer = true;
+        return;
+    }
+    if (buttons & (HidNpadButton_L | HidNpadButton_R)) {
+        if ((buttons & HidNpadButton_L) && app.game_card) --app.game_card;
+        if ((buttons & HidNpadButton_R) && app.game_card + 1 < CATALOG_SOURCE_COUNT) ++app.game_card;
+        app.game_focus_moved = true;
+        app.file_index = 0;
+        app.file_scroll = 0;
         return;
     }
     /* The header takes no focus (R1-3): Up at the top stays here. */
-    if (app.game_tab == GAME_FILES) {
-        move_file_selection(buttons);
-    } else if (app.game_tab == GAME_MEDIA) {
-        if (buttons & HidNpadButton_L) step_screenshot(false);
-        if (buttons & HidNpadButton_R) step_screenshot(true);
-        if ((buttons & HidNpadButton_X) && app.trailers.count) open_trailer(0);
-        if (buttons & HidNpadButton_A) {
-            if (app.gallery.count) app.fullscreen_shot = true;
-            else if (app.trailers.count) open_trailer(0);
-        }
-    } else {
-        if ((buttons & HidNpadButton_X) && app.metadata.original[0] &&
-            !(app.port_description[0] && use_romsns_page_media())) {
-            app.show_original = !app.show_original;
-            update_description();
-        }
-        if (buttons & up_buttons) scroll_description(-25);
-        if (buttons & down_buttons) scroll_description(25);
-        if (buttons & HidNpadButton_A) enter_game_files();
+    if (buttons & (up_buttons | down_buttons)) {
+        if (shown) app.file_index = move(SDL_min(app.file_index, shown - 1), shown, buttons);
+        app.game_focus_moved = true;
+        return;
+    }
+    if (buttons & HidNpadButton_X) {
+        if (zr_held()) mark_source((CatalogSource)app.game_card);
+        else if (focused && focused->file < 0) mark_source(focused->source);
+        else if (focused) app.game_marked[focused->source][focused->file] ^= true;
+        return;
+    }
+    if (buttons & HidNpadButton_A) {
+        if (!marked_total() && cards[app.game_card].state == GAME_CARD_ERROR) game_page_retry();
+        else add_to_queue(focused);
     }
 }

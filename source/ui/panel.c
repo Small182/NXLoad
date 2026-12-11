@@ -26,15 +26,14 @@
 
 /* Design §2.6, only the actions the app already has, and every action the
  * screen's footer offers for the focused item. Left out (R3 report):
- * «Позначити все» on the game page (no marking there yet), «Хост рядка»,
- * «Повторити перевірку джерел», «Вище» / «Нижче» (no such actions); A, B,
+ * «Хост рядка», «Вище» / «Нижче» (no such actions); A, B,
  * L / R and ← / → of the footers (open, back, tabs: moves, not actions), and
  * X «Позначити» on Downloads (marks the row under the panel; the panel has
  * «Позначити все» and «Обернути позначки»). */
 enum item {
     ITEM_SETTINGS, ITEM_FILTERS, ITEM_SEARCH, ITEM_REFRESH, ITEM_DOWNLOADS,
     ITEM_FAVORITE, ITEM_PAUSE, ITEM_QUEUE_Y, ITEM_UNDO, ITEM_MARK_ALL, ITEM_INVERT,
-    ITEM_SAVED_A, ITEM_SAVED_Y, ITEM_SAVED_ZL,
+    ITEM_SAVED_A, ITEM_SAVED_Y, ITEM_SAVED_ZL, ITEM_RETRY,
     ITEM_SCREEN_OFF, ITEM_UPDATE, ITEM_EXIT,
 };
 
@@ -132,7 +131,11 @@ static size_t items(enum item *list, size_t *nxload) {
         list[n++] = ITEM_REFRESH;
         list[n++] = ITEM_DOWNLOADS;
     } else if (app.screen == GAME) {
+        /* R5: marks of the active source, and a new read of its page when
+         * it failed (README §2.4). */
         list[n++] = ITEM_FAVORITE;
+        if (app.details[app.game_card].count) list[n++] = ITEM_MARK_ALL;
+        if (game_page_failed()) list[n++] = ITEM_RETRY;
         list[n++] = ITEM_DOWNLOADS;
     } else if (app.screen == DOWNLOADS && queue_side()) {
         /* Nothing waiting and nothing now: only the undo, if any. */
@@ -177,7 +180,10 @@ static const char *label(enum item item) {
     case ITEM_DOWNLOADS: return "Завантаження";
     case ITEM_QUEUE_Y: return "Скасувати / прибрати…";
     case ITEM_UNDO: return "Повернути прибране";
-    case ITEM_MARK_ALL: return all_marked(queue_side()) ? "Зняти позначки" : "Позначити все";
+    case ITEM_MARK_ALL:
+        if (app.screen == GAME) return game_page_all_marked() ? "Зняти позначки" : "Позначити все";
+        return all_marked(queue_side()) ? "Зняти позначки" : "Позначити все";
+    case ITEM_RETRY: return "Повторити перевірку джерела";
     case ITEM_INVERT: return "Обернути позначки";
     case ITEM_SAVED_A: return "Встановити / розпакувати";
     case ITEM_SAVED_Y: return "Видалити з картки…";
@@ -251,7 +257,11 @@ static void act(enum item item) {
     case ITEM_UNDO: downloads_undo(); break;
     case ITEM_SAVED_ZL: input_downloads(HidNpadButton_ZL); break;
     case ITEM_SAVED_A: input_downloads(HidNpadButton_A); break;
-    case ITEM_MARK_ALL: mark_all(queue); break;
+    case ITEM_MARK_ALL:
+        if (app.screen == GAME) game_page_mark_all();
+        else mark_all(queue);
+        break;
+    case ITEM_RETRY: game_page_retry(); break;
     case ITEM_INVERT: invert_marks(queue); break;
     case ITEM_SCREEN_OFF: darken_download_screen(); break;
     case ITEM_UPDATE:

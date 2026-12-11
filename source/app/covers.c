@@ -182,7 +182,7 @@ static bool uses_cover(const Game *game, const CatalogMetadata *metadata, const 
 
 static bool cover_visible(const CoverJob *job) {
     if (app.screen == GAME) {
-        if (app.game_tab == GAME_MEDIA) {
+        if (app.game_layer || app.fullscreen_shot) {
             if (!job->screenshot) return false;
             size_t first = app.screenshot_index ? app.screenshot_index - 1 : 0;
             size_t end = SDL_min(app.gallery.count, app.screenshot_index + 2);
@@ -267,7 +267,7 @@ void finish_cover(CoverJob *job) {
 static const char *next_cover(bool *screenshot) {
     *screenshot = false;
     if (app.screen == GAME) {
-        if (app.game_tab != GAME_MEDIA)
+        if (!app.game_layer && !app.fullscreen_shot)
             return missing_cover(&app.active_game, app.active_metadata);
         if (!app.gallery.count) return NULL;
         *screenshot = true;

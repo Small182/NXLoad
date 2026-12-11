@@ -1,0 +1,105 @@
+#define _GNU_SOURCE
+#include "parts.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#include "ui/dialog.h"
+#include "ui/draw.h"
+
+/* Small drawing parts shared by the downloads screen and the game page
+ * (moved out of screen_downloads.c in R5, unchanged). */
+
+int width_of(TTF_Font *font, const char *label) {
+    int pixels = 0;
+    if (label && *label) TTF_SizeUTF8(font, label, &pixels, NULL);
+    return pixels;
+}
+
+/* part_b percent of b over a: the error card's tint over the surface. */
+SDL_Color mix(SDL_Color a, SDL_Color b, int part_b) {
+    return (SDL_Color){(Uint8)((a.r * (100 - part_b) + b.r * part_b) / 100),
+                       (Uint8)((a.g * (100 - part_b) + b.g * part_b) / 100),
+                       (Uint8)((a.b * (100 - part_b) + b.b * part_b) / 100), 255};
+}
+
+/* A label in a small rounded box («NSP»); returns its width. */
+int pill(int x, int middle, const char *label, SDL_Color fill, SDL_Color ink) {
+    if (!label || !*label) return 0;
+    int width = width_of(app.small, label) + 20, height = 28;
+    round_rect(x, middle - height / 2, width, height, 6, fill);
+    text(app.small, label, x + 10, middle - TTF_FontHeight(app.small) / 2, width - 18, ink);
+    return width;
+}
+
+/* README §3.1 marked: a filled accent square with an on-accent tick; else an outline. */
+void mark_box(int x, int middle, bool marked) {
+    const int size = 26, y = middle - size / 2;
+    if (marked) {
+        round_rect(x, y, size, size, 6, theme.accent);
+        SDL_SetRenderDrawColor(app.renderer, theme.on_accent.r, theme.on_accent.g, theme.on_accent.b,
+                               theme.on_accent.a);
+        for (int t = 0; t < 3; ++t) {
+            SDL_RenderDrawLine(app.renderer, x + 6, y + 12 + t, x + 11, y + 17 + t);
+            SDL_RenderDrawLine(app.renderer, x + 11, y + 17 + t, x + 20, y + 7 + t);
+        }
+    } else {
+        ring(x, y, size, size, 6, 2, theme.text2);
+    }
+}
+
+/* The text with its middle cut out when it does not fit, so the start and
+ * the end (the version, the extension) stay. Cached: rows are drawn every
+ * frame and measuring is not free. */
+const char *cut_middle(TTF_Font *font, const char *label, int width) {
+    static struct {
+        TTF_Font *font;
+        int width;
+        char label[256], out[256];
+    } cache[16];
+    static unsigned next;
+    const size_t slots = sizeof(cache) / sizeof(cache[0]);
+    for (size_t i = 0; i < slots; ++i)
+        if (cache[i].font == font && cache[i].width == width && !strcmp(cache[i].label, label)) return cache[i].out;
+    unsigned slot = next++ % slots;
+    const char *source = cache[slot].label;
+    char *out = cache[slot].out;
+    cache[slot].font = font;
+    cache[slot].width = width;
+    /* Plain copies, not snprintf: label and out share the cache and gcc
+     * (-Wrestrict, -Wformat-truncation) cannot see they never overlap. */
+    size_t length = strlen(label);
+    if (length >= sizeof(cache[slot].label)) length = sizeof(cache[slot].label) - 1;
+    memcpy(cache[slot].label, label, length);
+    cache[slot].label[length] = '\0';
+    memcpy(out, source, length + 1);
+    if (width_of(font, out) <= width) return out;
+    /* The start of every character, so a cut never splits one. */
+    size_t starts[257], count = 0;
+    for (size_t i = 0; i < length; ++i)
+        if ((source[i] & 0xc0) != 0x80) starts[count++] = i;
+    starts[count] = length;
+    /* Keep a head and a slightly longer tail, fewer characters each try. */
+    for (size_t keep = count - 1; keep > 1; --keep) {
+        size_t tail = keep / 2 + keep / 6, head = keep - tail;
+        size_t front = starts[head], back = length - starts[count - tail];
+        if (front + 3 + back >= sizeof(cache[slot].out)) continue;
+        memcpy(out, source, front);
+        memcpy(out + front, "...", 3);
+        memcpy(out + front + 3, source + starts[count - tail], back);
+        out[front + 3 + back] = '\0';
+        if (width_of(font, out) <= width) return out;
+    }
+    memcpy(out, "...", 4);
+    return out;
+}
+
+const char *host_label(GameFileSource source) {
+    switch (source) {
+    case FILE_DLARCHIVE: return "DLArchive";
+    case FILE_ROMSHQ_SIGNED: return "ROMsHQ";
+    case FILE_DATANODES: return "DataNodes";
+    case FILE_1FICHIER: return "1fichier";
+    }
+    return "";
+}

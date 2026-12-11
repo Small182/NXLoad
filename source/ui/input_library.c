@@ -167,7 +167,11 @@ void input_library(u64 buttons) {
             app.file_index = 0;
             app.file_scroll = 0;
             app.screenshot_index = 0;
-            app.game_tab = GAME_OVERVIEW;
+            app.game_layer = false;
+            app.game_focus_moved = false;
+            memset(app.game_marked, 0, sizeof(app.game_marked));
+            app.game_card = 0;
+            app.game_layer_index = 0;
             app.screen = GAME;
         }
     }

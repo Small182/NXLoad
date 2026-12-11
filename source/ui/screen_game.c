@@ -16,6 +16,43 @@
 #include "ui/hints.h"
 #include "ui/widgets.h"
 #include "ui/toast.h"
+#include "ui/parts.h"
+#include "ui/dialog.h"
+#include "app/units.h"
+#include "app/view.h"
+
+/* R5 (design README §2.4): one page, no tabs. A strip with the game, three
+ * source cards with the same Base / Update / DLC slots, the files of the
+ * active card, «Твій набір» on the right, and the L3 layer «Опис і медіа». */
+
+enum {
+    STRIP_Y = 84, CARD_Y = 204, CARD_W = 384, CARD_H = 152,
+    FILES_X = 40, FILES_Y = 372, FILES_W = 808, ROW_H = 64, ROW_STEP = 70, ROWS_SHOWN = 4,
+    SET_X = 872, SET_W = 368, ZONE_H = 268,
+};
+static const int card_x[CATALOG_SOURCE_COUNT] = {40, 448, 856};
+
+static const char *game_title(void) {
+    return app.active_metadata ? app.active_metadata->title :
+           app.metadata.title[0] ? app.metadata.title : app.active_game.title;
+}
+
+/* The text cut at the end with «…» so it fits the width. */
+static void end_text(TTF_Font *font, const char *label, int x, int y, int width, SDL_Color color) {
+    char line[256];
+    size_t length = 0;
+    while (label[length] && label[length] != '\n' && length + 4 < sizeof(line)) ++length;
+    memcpy(line, label, length);
+    line[length] = 0;
+    if (width_of(font, line) > width) {
+        while (length) {
+            do --length; while (length && (line[length] & 0xc0) == 0x80);
+            memcpy(line + length, "…", sizeof("…"));
+            if (width_of(font, line) <= width) break;
+        }
+    }
+    text(font, line, x, y, width, color);
+}
 
 static void fit_cover(SDL_Texture *texture, int x, int y, int width, int height) {
     int w, h;
@@ -26,180 +63,436 @@ static void fit_cover(SDL_Texture *texture, int x, int y, int width, int height)
     SDL_RenderCopy(app.renderer, texture, NULL, &dst);
 }
 
-static void draw_cover(void) {
-    rect(56, 127, 308, 308, theme.background);
-    SDL_Texture *cover = cover_peek(&app.active_game, app.active_metadata);
-    fit_cover(cover, 56, 127, 308, 308);
-    if (favorite_index(app.favorite_key) < app.favorites_count) draw_favorite_star(64, 135);
-    unsigned rating = app.active_metadata ? app.active_metadata->rating : 0;
-    char score[48] = "Рейтинг · —";
-    if (rating) snprintf(score, sizeof(score), tr("Рейтинг · %u.%u / 10"), rating / 10, rating % 10);
-    text(app.small, score, 65, 460, 293, theme.accent);
-    char release[48];
-    unsigned date = app.active_metadata ? app.active_metadata->released : 0;
-    if (app.metadata.released[0])
-        snprintf(release, sizeof(release), tr("Дата виходу · %s"), app.metadata.released);
-    else if (date)
-        snprintf(release, sizeof(release), tr("Дата виходу · %04u-%02u-%02u"),
-                 date / 10000, date / 100 % 100, date % 100);
-    else strcpy(release, "Дата виходу · —");
-    text(app.small, release, 65, 493, 293, theme.text2);
-    char studio[CATALOG_TEXT + 32];
-    bool show_publisher = !app.metadata.developer[0] && app.metadata.publisher[0];
-    const char *name = show_publisher ? app.metadata.publisher : app.metadata.developer;
-    snprintf(studio, sizeof(studio), tr(show_publisher ? "Видавець · %s" : "Розробник · %s"),
-             *name ? name : "—");
-    text(app.small, studio, 65, 526, 293, theme.text2);
+/* Fill the box, cropping the long side (frames in the layer strip). */
+static void fill_cover(SDL_Texture *texture, int x, int y, int width, int height) {
+    int w, h;
+    if (!texture || SDL_QueryTexture(texture, NULL, NULL, &w, &h) || w <= 0 || h <= 0) return;
+    SDL_Rect src = {0, 0, w, h};
+    if ((long)w * height > (long)h * width) {
+        src.w = SDL_max(1, (int)((long)h * width / height));
+        src.x = (w - src.w) / 2;
+    } else {
+        src.h = SDL_max(1, (int)((long)w * height / width));
+        src.y = (h - src.h) / 2;
+    }
+    SDL_Rect dst = {x, y, width, height};
+    SDL_RenderCopy(app.renderer, texture, &src, &dst);
 }
 
-static void draw_game_overview(void) {
+static size_t game_media_count(void) {
+    return app.gallery.count + app.trailers.count;
+}
+
+static void draw_strip(void) {
+    rect(40, STRIP_Y, 104, 104, theme.surface);
+    fit_cover(cover_peek(&app.active_game, app.active_metadata), 40, STRIP_Y, 104, 104);
+    bool favorite = favorite_index(app.favorite_key) < app.favorites_count;
+    int title_x = 164;
+    if (favorite) {
+        draw_favorite_star(title_x, STRIP_Y + 6);
+        title_x += 34;
+    }
+    end_text(app.large, game_title(), title_x, STRIP_Y - 4, 1240 - 300 - title_x, theme.text);
+    /* One meta line from what is already known: genre, year, studio, rating. */
+    char meta[CATALOG_TEXT * 2 + 96] = "";
+    size_t used = 0;
+    const CatalogMetadata *m = app.active_metadata;
+    if (m && m->genres)
+        for (size_t g = 1; g < GENRE_COUNT; ++g)
+            if (m->genres & (1u << (g - 1))) {
+                used += (size_t)snprintf(meta + used, sizeof(meta) - used, "%s", tr(genre_names[g]));
+                break;
+            }
+    unsigned date = m ? m->released : 0;
+    char year[8] = "";
+    if (app.metadata.released[0]) snprintf(year, sizeof(year), "%.4s", app.metadata.released);
+    else if (date) snprintf(year, sizeof(year), "%04u", date / 10000);
+    const char *studio = app.metadata.developer[0] ? app.metadata.developer : app.metadata.publisher;
+    const char *parts[] = {year, studio};
+    for (size_t k = 0; k < 2; ++k)
+        if (parts[k][0] && used < sizeof(meta))
+            used += (size_t)snprintf(meta + used, sizeof(meta) - used, "%s%s", used ? " · " : "", parts[k]);
+    if (m && m->rating && used < sizeof(meta))
+        snprintf(meta + used, sizeof(meta) - used, "%s%u,%u / 10", used ? " · " : "", m->rating / 10, m->rating % 10);
+    end_text(app.small, meta, 164, STRIP_Y + 44, 760, theme.text2);
+    const char *description = app.show_original && app.metadata.original[0] ? app.metadata.original :
+                              app.metadata.description[0] ? app.metadata.description : app.port_description;
+    if (description[0]) end_text(app.small, description, 164, STRIP_Y + 72, 760, theme.text3);
+    char layer[64];
+    snprintf(layer, sizeof(layer), tr("L3  Опис і медіа · %zu"), game_media_count());
+    draw_control_hints(app.small, layer, 940, STRIP_Y + 8, 300, theme.text, true);
+    if (app.notice[0]) right_text(app.small, app.notice, 940, STRIP_Y + 72, 300, theme.text2);
+}
+
+static SDL_Color kind_color(enum file_kind kind) {
+    switch (kind) {
+    case FILE_KIND_BASE: return theme.accent;
+    case FILE_KIND_UPDATE: return theme.update;
+    case FILE_KIND_DLC: return theme.dlc;
+    default: return theme.text3;
+    }
+}
+
+static const char *kind_label(enum file_kind kind) {
+    switch (kind) {
+    case FILE_KIND_BASE: return "Base";
+    case FILE_KIND_UPDATE: return "Update";
+    case FILE_KIND_DLC: return "DLC";
+    default: return "Файл";
+    }
+}
+
+/* A type label 74×28: filled in its colour when present, dashed when not. */
+static void kind_box(int x, int y, enum file_kind kind, bool present, SDL_Color fill_back) {
+    if (present) {
+        round_rect(x, y, 74, 28, 6, kind_color(kind));
+        centered_text(app.small, kind_label(kind), x, y + 3, 74, theme.on_accent);
+    } else {
+        ring(x, y, 74, 28, 6, 1, theme.line);
+        rect(x + 8, y, 10, 1, fill_back);
+        rect(x + 30, y, 10, 1, fill_back);
+        rect(x + 52, y, 10, 1, fill_back);
+        rect(x + 8, y + 27, 10, 1, fill_back);
+        rect(x + 30, y + 27, 10, 1, fill_back);
+        rect(x + 52, y + 27, 10, 1, fill_back);
+        centered_text(app.small, kind_label(kind), x, y + 3, 74, theme.text3);
+    }
+}
+
+static void size_text(char *out, size_t size, uint64_t bytes, bool partial) {
+    char number[32];
+    if (!bytes) {
+        snprintf(out, size, "%s", tr("розмір ?"));
+        return;
+    }
+    format_bytes(number, sizeof(number), bytes);
+    snprintf(out, size, "%s%s", partial ? "≈ " : "", number);
+}
+
+static void card_status(const GameCard *card, CatalogSource source, char *out, size_t size, SDL_Color *ink) {
+    char total[40];
+    *ink = theme.text2;
+    switch (card->state) {
+    case GAME_CARD_LOADING: snprintf(out, size, "%s", tr("Перевіряю файли…")); return;
+    case GAME_CARD_ERROR: *ink = theme.error; snprintf(out, size, "%s", tr("Сторінка недоступна")); return;
+    case GAME_CARD_DISABLED: snprintf(out, size, "%s", tr("Каталог вимкнено")); return;
+    case GAME_CARD_NOT_IN_CATALOG: snprintf(out, size, tr("Цієї гри в %s немає"), source_name(source)); return;
+    case GAME_CARD_NO_FILES: snprintf(out, size, "%s", tr("Файлів немає")); return;
+    case GAME_CARD_READY: break;
+    }
+    size_text(total, sizeof(total), card->total_bytes, card->total_partial);
+    if (card->slot[GAME_SLOT_BASE] && card->slot[GAME_SLOT_UPDATE] && card->slot[GAME_SLOT_DLC])
+        snprintf(out, size, tr("Усе є · %s"), total);
+    else if (card->slot[GAME_SLOT_BASE] && card->slot[GAME_SLOT_UPDATE])
+        snprintf(out, size, tr("Без DLC · %s"), total);
+    else snprintf(out, size, tr("Файлів: %zu · %s"), card->file_count, total);
+}
+
+static void draw_card(CatalogSource source, const GameCard *card) {
+    int x = card_x[source], y = CARD_Y;
+    bool active = app.game_card == (size_t)source;
+    SDL_Color back = active ? theme.surface2 : theme.surface;
+    if (card->state == GAME_CARD_ERROR) back = mix(back, theme.error, 12);
+    rect(x, y, CARD_W, CARD_H, back);
+    if (active) rect(x, y, CARD_W, 4, theme.accent);
+    bool off = card->state == GAME_CARD_DISABLED || card->state == GAME_CARD_NOT_IN_CATALOG;
+    text(app.normal, source_name(source), x + 16, y + 12, 200, off ? theme.text2 : theme.text);
+    if (card->marked) {
+        char marks[24];
+        snprintf(marks, sizeof(marks), "%zu", card->marked);
+        int w = width_of(app.small, marks);
+        text(app.small, marks, x + CARD_W - 16 - w, y + 16, w, theme.accent);
+        mark_box(x + CARD_W - 16 - w - 30, y + 28, true);
+    }
+    static const enum file_kind kinds[GAME_SLOT_COUNT] = {FILE_KIND_BASE, FILE_KIND_UPDATE, FILE_KIND_DLC};
+    for (int s = 0; s < GAME_SLOT_COUNT; ++s) {
+        int sx = x + 16 + s * 120, sy = y + 52;
+        if (card->state == GAME_CARD_LOADING) {
+            round_rect(sx, sy, 74, 28, 6, theme.line);
+            rect(sx, sy + 38, 88, 14, theme.line);
+            continue;
+        }
+        bool present = card->state == GAME_CARD_READY && card->slot[s];
+        kind_box(sx, sy, kinds[s], present, back);
+        char value[40];
+        SDL_Color ink = theme.text2;
+        if (card->state == GAME_CARD_ERROR) strcpy(value, "?");
+        else if (card->state == GAME_CARD_DISABLED) strcpy(value, "—");
+        else if (!present) {
+            snprintf(value, sizeof(value), "%s", tr("немає"));
+            ink = theme.text3;
+        } else if (s == GAME_SLOT_BASE) size_text(value, sizeof(value), card->base_bytes, false);
+        else if (s == GAME_SLOT_UPDATE) {
+            if (card->update_display[0]) snprintf(value, sizeof(value), "v%s", card->update_display);
+            else if (card->update_version[0]) snprintf(value, sizeof(value), "%s", card->update_version);
+            else size_text(value, sizeof(value), card->update_bytes, false);
+        } else snprintf(value, sizeof(value), tr("%zu шт."), card->dlc_count);
+        /* Update keeps 96 px free on its right for «найновіше» later (DEC-5 №4). */
+        text(app.small, value, sx, sy + 36, 112, ink);
+    }
+    char status[96];
+    SDL_Color ink;
+    card_status(card, source, status, sizeof(status), &ink);
+    end_text(app.small, status, x + 16, y + 118, CARD_W - 32, ink);
+}
+
+static void row_name(const GameFile *file, enum file_kind kind, const FileName *name, char *out, size_t size) {
+    (void)name;
+    if (kind == FILE_KIND_BASE) snprintf(out, size, "%s", tr("Базова гра"));
+    else if (kind == FILE_KIND_UPDATE && name->display[0]) snprintf(out, size, tr("Оновлення v%s"), name->display);
+    else if (kind == FILE_KIND_UPDATE && name->version[0]) snprintf(out, size, tr("Оновлення %s"), name->version);
+    else if (kind == FILE_KIND_UPDATE) snprintf(out, size, "%s", tr("Оновлення"));
+    else if (kind == FILE_KIND_DLC && name->name[0] && strcasecmp(name->name, "DLC"))
+        snprintf(out, size, "DLC · %s", name->name);
+    else snprintf(out, size, "%s", tr(file->title));
+}
+
+static void draw_file_row(const GameRow *r, const GameCard *card, int y, bool focused) {
+    const GameDetails *details = &app.details[r->source];
+    rect(FILES_X, y, FILES_W, ROW_H, theme.surface);
+    if (focused) focus_ring(FILES_X, y, FILES_W, ROW_H, 8);
+    char name[CATALOG_TEXT + 32], detail[96], size[40];
+    bool marked;
+    if (r->file < 0) {
+        marked = card->marked == card->file_count;
+        snprintf(name, sizeof(name), tr("Усе з %s"), source_name(r->source));
+        snprintf(detail, sizeof(detail), tr(plural_form(card->file_count) == 0 ? "%zu файл" :
+                                            plural_form(card->file_count) == 1 ? "%zu файли" : "%zu файлів"),
+                 card->file_count);
+        size_text(size, sizeof(size), card->total_bytes, card->total_partial);
+        mark_box(FILES_X + 16, y + ROW_H / 2, marked);
+    } else {
+        const GameFile *file = &details->files[r->file];
+        marked = app.game_marked[r->source][r->file];
+        FileName parsed;
+        enum file_kind kind = game_file_kind(file, &parsed);
+        mark_box(FILES_X + 16, y + ROW_H / 2, marked);
+        kind_box(FILES_X + 56, y + 18, kind, true, theme.surface);
+        row_name(file, kind, &parsed, name, sizeof(name));
+        char about[64] = "";
+        file_name_detail(&parsed, about, sizeof(about));
+        snprintf(detail, sizeof(detail), "%s%s%s", host_label(file->source), about[0] ? " · " : "", about);
+        if (file->bytes) size_text(size, sizeof(size), file->bytes, false);
+        else snprintf(size, sizeof(size), "%s", tr(file->size[0] ? file->size : "розмір уточнюється"));
+    }
+    int name_x = r->file < 0 ? FILES_X + 56 : FILES_X + 142;
+    int size_w = 180;
+    text(app.normal, cut_middle(app.normal, name, FILES_X + FILES_W - size_w - 16 - name_x),
+         name_x, y + 6, FILES_X + FILES_W - size_w - 16 - name_x, theme.text);
+    text(app.small, detail, name_x, y + 36, 420, theme.text2);
+    right_text(app.normal, size, FILES_X + FILES_W - size_w - 16, y + 18, size_w, theme.text);
+}
+
+static void draw_files(const GameCard *cards, const GameRow *rows, size_t count) {
+    CatalogSource source = (CatalogSource)app.game_card;
+    const GameCard *card = &cards[source];
+    int first = -1;
+    size_t shown = game_card_rows(rows, count, source, &first);
+    if (shown) {
+        size_t top = SDL_min((size_t)SDL_max(app.file_scroll, 0), shown - 1);
+        for (size_t k = 0; k < ROWS_SHOWN && top + k < shown; ++k)
+            draw_file_row(&rows[first + (int)(top + k)], card, FILES_Y + (int)k * ROW_STEP, top + k == app.file_index);
+        if (shown > ROWS_SHOWN) {
+            int track = ZONE_H - 6, thumb = SDL_max(24, track * ROWS_SHOWN / (int)shown);
+            int at = (int)((track - thumb) * top / (shown - ROWS_SHOWN));
+            rect(FILES_X + FILES_W - 4, FILES_Y, 4, track, theme.line);
+            rect(FILES_X + FILES_W - 4, FILES_Y + at, 4, thumb, theme.text2);
+        }
+        return;
+    }
+    rect(FILES_X, FILES_Y, FILES_W, ZONE_H, theme.surface);
+    char line[160];
+    switch (card->state) {
+    case GAME_CARD_ERROR:
+        snprintf(line, sizeof(line), tr("Не вдалося отримати сторінку %s"), source_name(source));
+        text(app.normal, line, FILES_X + 24, FILES_Y + 24, FILES_W - 48, theme.text);
+        end_text(app.small, app.file_errors[source], FILES_X + 24, FILES_Y + 62, FILES_W - 48, theme.text2);
+        rect(FILES_X + 24, FILES_Y + 110, 220, 52, theme.surface2);
+        focus_ring(FILES_X + 24, FILES_Y + 110, 220, 52, 8);
+        draw_control_hints(app.normal, "A  Повторити", FILES_X + 44, FILES_Y + 121, 190, theme.text, false);
+        break;
+    case GAME_CARD_LOADING:
+        text(app.normal, "Перевіряю файли…", FILES_X + 24, FILES_Y + 24, FILES_W - 48, theme.text2);
+        break;
+    case GAME_CARD_DISABLED:
+        text(app.normal, "Каталог вимкнено в налаштуваннях", FILES_X + 24, FILES_Y + 24, FILES_W - 48, theme.text2);
+        draw_control_hints(app.small, "+  Опції → Налаштування", FILES_X + 24, FILES_Y + 64, FILES_W - 48,
+                           theme.text2, false);
+        break;
+    case GAME_CARD_NOT_IN_CATALOG:
+        snprintf(line, sizeof(line), tr("Цієї гри в %s немає"), source_name(source));
+        text(app.normal, line, FILES_X + 24, FILES_Y + 24, FILES_W - 48, theme.text2);
+        break;
+    default:
+        text(app.normal, "Файлів немає", FILES_X + 24, FILES_Y + 24, FILES_W - 48, theme.text2);
+        break;
+    }
+}
+
+/* «Твій набір»: every marked file, from any source, with the space it needs. */
+static void draw_set(const GameRow *rows, size_t count) {
+    rect(SET_X, FILES_Y, SET_W, ZONE_H, theme.surface);
+    size_t marked = 0;
+    uint64_t bytes = 0;
+    bool partial = false;
+    for (size_t i = 0; i < count; ++i) {
+        if (rows[i].file < 0 || !app.game_marked[rows[i].source][rows[i].file]) continue;
+        const GameFile *file = &app.details[rows[i].source].files[rows[i].file];
+        ++marked;
+        if (file->bytes) bytes += file->bytes;
+        else partial = true;
+    }
+    char header[96], total[40];
+    if (!marked) {
+        text(app.normal, "Твій набір", SET_X + 20, FILES_Y + 14, SET_W - 40, theme.text);
+        text(app.small, "Познач файли кнопкою X, щоб додати кілька разом", SET_X + 20, FILES_Y + 56,
+             SET_W - 40, theme.text2);
+        draw_control_hints(app.small, "ZR + X  Позначити все", SET_X + 20, FILES_Y + 110, SET_W - 40,
+                           theme.text2, false);
+        return;
+    }
+    size_text(total, sizeof(total), bytes, partial);
+    snprintf(header, sizeof(header), tr("Твій набір · %zu · %s"), marked, total);
+    end_text(app.normal, header, SET_X + 20, FILES_Y + 14, SET_W - 40, theme.text);
+    int y = FILES_Y + 56;
+    size_t drawn = 0, limit = 3;
+    for (size_t i = 0; i < count && drawn < marked; ++i) {
+        if (rows[i].file < 0 || !app.game_marked[rows[i].source][rows[i].file]) continue;
+        if (drawn == limit) {
+            char more[48];
+            snprintf(more, sizeof(more), tr("і ще %zu"), marked - limit);
+            text(app.small, more, SET_X + 20, y, SET_W - 40, theme.text2);
+            break;
+        }
+        const GameFile *file = &app.details[rows[i].source].files[rows[i].file];
+        FileName parsed;
+        enum file_kind kind = game_file_kind(file, &parsed);
+        char name[CATALOG_TEXT + 32];
+        row_name(file, kind, &parsed, name, sizeof(name));
+        kind_box(SET_X + 20, y + 2, kind, true, theme.surface);
+        end_text(app.small, name, SET_X + 104, y, SET_W - 124, theme.text);
+        text(app.small, source_name(rows[i].source), SET_X + 104, y + 20, SET_W - 124, theme.text3);
+        y += 44;
+        ++drawn;
+    }
+    char need[40], free_text[40], line[128];
+    format_bytes(free_text, sizeof(free_text), app.sd_free);
+    if (bytes > app.sd_free) {
+        format_bytes(need, sizeof(need), bytes - app.sd_free);
+        snprintf(line, sizeof(line), tr("Бракує %s · вільно %s"), need, free_text);
+        end_text(app.small, line, SET_X + 20, FILES_Y + ZONE_H - 34, SET_W - 40, theme.error);
+    } else {
+        snprintf(line, sizeof(line), tr("Потрібно місця: %s"), total);
+        end_text(app.small, line, SET_X + 20, FILES_Y + ZONE_H - 56, SET_W - 40, theme.text2);
+        snprintf(line, sizeof(line), tr("Вільно: %s"), free_text);
+        end_text(app.small, line, SET_X + 20, FILES_Y + ZONE_H - 32, SET_W - 40, theme.text2);
+    }
+}
+
+/* What A does on the page now, for the footer. */
+static void draw_page_footer(const GameCard *cards) {
+    char footer[320];
+    size_t marked = 0;
+    for (unsigned s = 0; s < CATALOG_SOURCE_COUNT; ++s) marked += cards[s].marked;
+    const GameCard *card = &cards[app.game_card];
+    if (!marked && card->state == GAME_CARD_ERROR)
+        snprintf(footer, sizeof(footer), "%s",
+                 tr("A  Повторити    B  Назад    Y  У вибране    L / R  Джерело    L3  Опис    +  Опції"));
+    else if (marked > 1)
+        snprintf(footer, sizeof(footer),
+                 tr("A  Додати %zu в чергу…    B  Назад    X  Позначити    Y  У вибране    L / R  Джерело    L3  Опис    +  Опції"),
+                 marked);
+    else
+        snprintf(footer, sizeof(footer), "%s",
+                 tr("A  Додати в чергу…    B  Назад    X  Позначити    Y  У вибране    L / R  Джерело    L3  Опис    +  Опції"));
+    /* Already translated: draw_control_hints looks the whole line up again,
+     * which finds nothing and keeps it. */
+    draw_help_footer(footer);
+}
+
+/* The L3 layer «Опис і медіа»: the description and a strip of frames and trailers. */
+static void draw_layer(void) {
+    scrim();
+    const int x = 80, y = 84, w = 1120, h = 556;
+    round_rect(x, y, w, h, 12, theme.surface);
+    text(app.large, "Опис і медіа", x + 32, y + 18, w - 64, theme.text);
     if (app.description) {
         int width, height;
-        if (SDL_QueryTexture(app.description, NULL, NULL, &width, &height) == 0) {
+        if (!SDL_QueryTexture(app.description, NULL, NULL, &width, &height)) {
             int visible = SDL_min(height - app.description_scroll, 244);
             SDL_Rect src = {0, app.description_scroll, width, visible};
-            SDL_Rect dst = {430, 269, width, visible};
+            SDL_Rect dst = {x + 32, y + 80, width, visible};
             SDL_RenderCopy(app.renderer, app.description, &src, &dst);
-            if (height > 244)
-                draw_control_hints(app.small, "↑ / ↓  Читати опис", 430, 522, 769, theme.text2, false);
         }
     } else {
-        bool loading = (use_romsns_page_media() ||
-                        (app.romshq_catalog_match && !app.metadata.description[0])) &&
+        bool loading = (use_romsns_page_media() || (app.romshq_catalog_match && !app.metadata.description[0])) &&
                        (app.gallery_busy || !app.gallery_requested);
-        text(app.normal, loading ? "Завантаження опису…" : "Опис недоступний", 430, 269, 769, theme.text2);
+        text(app.normal, loading ? "Завантаження опису…" : "Опис недоступний", x + 32, y + 80, w - 64, theme.text2);
     }
-    if (app.port_description[0] && use_romsns_page_media()) {
-        text(app.small, "Опис · ROMsNS", 430, 548, 769, theme.text2);
-    } else if (app.port_description[0] && app.romshq_catalog_match &&
-               !app.metadata.description[0]) {
-        text(app.small, "Опис · ROMsHQ", 430, 548, 769, theme.text2);
-    } else if (app.metadata.original[0]) {
-        text(app.small, app.show_original ? "Англійський оригінал" : "Український опис", 430, 548, 769, theme.text2);
-        draw_control_hints(app.small, app.show_original ? "X  Українською" :
-                           "X  Показати оригінал", 430, 577, 769, theme.text, false);
+    const char *about = app.port_description[0] && use_romsns_page_media() ? "Опис · ROMsNS" :
+                        app.port_description[0] && app.romshq_catalog_match && !app.metadata.description[0] ? "Опис · ROMsHQ" :
+                        app.metadata.original[0] ? (app.show_original ? "Англійський оригінал" : "Український опис") : "";
+    text(app.small, about, x + 820, y + 84, 268, theme.text2);
+    size_t media = game_media_count();
+    const int tile_w = 240, tile_h = 135, gap = 16, strip_y = y + 340;
+    if (!media) {
+        const char *status = app.gallery_busy || !app.gallery_requested ? "Пошук скриншотів…" :
+                             app.gallery.issue[0] ? app.gallery.issue : "Скриншоти недоступні";
+        text(app.normal, status, x + 32, strip_y + 50, w - 64, theme.text2);
+    } else {
+        size_t first = app.game_layer_index >= 4 ? app.game_layer_index - 3 : 0;
+        for (size_t k = 0; k < 4 && first + k < media; ++k) {
+            size_t i = first + k;
+            int tx = x + 32 + (int)k * (tile_w + gap);
+            rect(tx, strip_y, tile_w, tile_h, theme.surface2);
+            if (i < app.gallery.count) {
+                const CachedCover *shot = cover_peek_url(app.gallery.screenshots[i]);
+                if (shot && shot->texture) fill_cover(shot->texture, tx, strip_y, tile_w, tile_h);
+                else text(app.small, "Завантаження…", tx + 16, strip_y + 56, tile_w - 32, theme.text2);
+            } else {
+                char label[48];
+                snprintf(label, sizeof(label), tr("▶ Трейлер %zu"), i - app.gallery.count + 1);
+                centered_text(app.normal, label, tx, strip_y + 52, tile_w, theme.text);
+            }
+            if (i == app.game_layer_index) focus_ring(tx, strip_y, tile_w, tile_h, 8);
+        }
+        char count[32];
+        snprintf(count, sizeof(count), "%zu / %zu", app.game_layer_index + 1, media);
+        right_text(app.small, count, x + w - 300, strip_y + tile_h + 12, 268, theme.text2);
     }
+    if (app.metadata.original[0] && !(app.port_description[0] && use_romsns_page_media()))
+        draw_help_footer(app.show_original ?
+            "A  Відкрити    B  Закрити    X  Українською    ↑ / ↓  Опис    ← / →  Кадри" :
+            "A  Відкрити    B  Закрити    X  Оригінал    ↑ / ↓  Опис    ← / →  Кадри");
+    else draw_help_footer("A  Відкрити    B  Закрити    ↑ / ↓  Опис    ← / →  Кадри");
 }
 
 void draw_game_screenshots(void) {
     if (!screenshot_shown()) {
-        const char *status = app.gallery_busy || !app.gallery_requested ||
-            (app.catalog_busy[CATALOG_ROMSHQ] && !use_romsns_page_media()) ? "Пошук скриншотів…" :
-            app.gallery.issue[0] ? app.gallery.issue : "Скриншоти недоступні";
-        text(app.normal, status, 430, 273, 769, theme.text2);
+        const char *status = app.gallery_busy || !app.gallery_requested ? "Пошук скриншотів…" :
+                             app.gallery.issue[0] ? app.gallery.issue : "Скриншоти недоступні";
+        text(app.normal, status, 40, 281, 1200, theme.text2);
         return;
     }
     const CachedCover *shot = cover_peek_url(app.gallery.screenshots[app.screenshot_index]);
     SDL_Texture *texture = shot ? shot->texture : NULL;
-    if (texture && app.fullscreen_shot) {
-        fit_cover(texture, 0, 0, 1280, 720);
-    } else if (texture) {
-        int width = 0, height = 0;
-        if (!SDL_QueryTexture(texture, NULL, NULL, &width, &height) && width > 0 && height > 0) {
-            int view_height = SDL_min(333, SDL_max(1, 774 * height / width));
-            SDL_Rect src = {0, 0, width, height};
-            if (774 * height / width > view_height) {
-                src.h = SDL_max(1, view_height * width / 774);
-                src.y = (height - src.h) / 2;
-            }
-            SDL_Rect dst = {430, 259, 774, view_height};
-            SDL_RenderCopy(app.renderer, texture, &src, &dst);
-        }
-    } else {
+    if (texture) fit_cover(texture, 0, 0, 1280, 720);
+    else {
         const char *failure = app.gallery.issue[0] ? app.gallery.issue : "Скриншот недоступний";
-        text(app.normal, shot ? failure : "Завантаження скриншота…",
-             app.fullscreen_shot ? 40 : 430, 281, 724, theme.text2);
+        text(app.normal, shot ? failure : "Завантаження скриншота…", 40, 281, 1200, theme.text2);
     }
-    if (!app.fullscreen_shot) {
-        char count[72];
-        snprintf(count, sizeof(count), tr("L / R   %zu / %zu     A  На весь екран"),
-                 app.screenshot_index + 1, app.gallery.count);
-        draw_control_hints(app.small, count, 430, 604, 769, theme.text, false);
-    }
-}
-
-static const char *file_display_label(const char *label, char *translated, size_t capacity) {
-    if (app.settings.english) return label;
-    const char *name, *suffix;
-    if (!strncasecmp(label, "Base", 4) && !isalnum((unsigned char)label[4])) {
-        name = "Базова гра";
-        suffix = label + 4;
-        if (!strncasecmp(suffix, " Game", 5) && !isalnum((unsigned char)suffix[5]))
-            suffix += 5;
-    } else if (!strncasecmp(label, "Update", 6) && !isalnum((unsigned char)label[6])) {
-        name = "Оновлення";
-        suffix = label + 6;
-    } else {
-        return label;
-    }
-    snprintf(translated, capacity, "%s%s", name, suffix);
-    return translated;
-}
-
-static void draw_game_files(void) {
-    FileRow rows[CATALOG_SOURCE_COUNT * (CATALOG_FILE_COUNT + 2)];
-    size_t count = file_rows(rows);
-    if (!count) {
-        text(app.normal, "Джерела вимкнені в налаштуваннях", 430, 275, 770, theme.text2);
-        return;
-    }
-    const SDL_Rect clip = {429, FILE_LIST_Y, 782, FILE_LIST_BOTTOM - FILE_LIST_Y};
-    SDL_RenderSetClipRect(app.renderer, &clip);
-    for (size_t i = (size_t)app.file_scroll / FILE_STEP; i < count; ++i) {
-        int y = FILE_LIST_Y + (int)i * FILE_STEP - app.file_scroll;
-        if (y >= FILE_LIST_BOTTOM) break;
-        if (rows[i].file) {
-            char translated[CATALOG_TEXT + sizeof("Базова гра")];
-            const char *label = file_display_label(rows[i].label, translated, sizeof(translated));
-            const char *size = rows[i].file->size[0] ? rows[i].file->size : "—";
-            if (!strstr(label, size)) {
-                if (i == app.file_index) focus_box(429, y, 782, 42);
-                text(app.normal, label, 440, y + 8, 602, theme.text);
-                right_text(app.small, size, 1048, y + 11, 152, theme.text2);
-            } else row(i, app.file_index, 429, y, 782, label);
-        } else if (rows[i].heading) {
-            rect(429, y, 782, 42, theme.background);
-            text(app.normal, rows[i].label, 440, y + 8, 758, theme.accent);
-        } else text(app.small, rows[i].label, 440, y + 11, 758, theme.text2);
-    }
-    SDL_RenderSetClipRect(app.renderer, NULL);
-    /* R3: the notice stops short of a toast in the same band (y 594-642). */
-    int width = toast_visible() ? SDL_max(0, SDL_min(772, toast_left(TOAST_RIGHT) - 430 - 18)) : 772;
-    text(app.small, app.notice, 430, 604, width, theme.text2);
 }
 
 void draw_game(void) {
-    rect(40, 106, 345, 530, theme.surface);
-    rect(401, 106, 839, 530, theme.surface);
-    draw_cover();
-    const char *title = app.active_metadata ? app.active_metadata->title :
-                        app.metadata.title[0] ? app.metadata.title : app.active_game.title;
-    text(app.large, title, 430, 130, 772, theme.text);
-    if (app.notice[0] && app.game_tab != GAME_FILES)
-        right_text(app.small, app.notice, 700, 177, 510, theme.text2);
-    const char *tabs[] = {"Огляд", "Медіа", "Файли"};
-    for (unsigned i = 0; i < sizeof(tabs) / sizeof(tabs[0]); ++i) {
-        int x = 430 + (int)i * 252;
-        bool selected_tab = (GameTab)i == app.game_tab;
-        /* README §3.1 selected: accent bar and main text, no ring, no raised fill. */
-        rect(x, 201, 242, 42, theme.background);
-        if (selected_tab) rect(x, 240, 242, 3, theme.accent);
-        text(app.normal, tabs[i], x + 13, 208, 215, selected_tab ? theme.text : theme.text2);
-    }
-    if (app.game_tab == GAME_OVERVIEW) draw_game_overview();
-    else if (app.game_tab == GAME_MEDIA) {
-        draw_game_screenshots();
-        // Trailer discovery runs asynchronously; keep Media clean while
-        // searching or when no playable trailer was found. Only show the
-        // button after the worker confirms at least one playable stream.
-        if (app.trailers.count) {
-            char label[96];
-            snprintf(label, sizeof(label), tr("X  Трейлери · %zu"), app.trailers.count);
-            rect(945, 595, 259, 34, theme.surface2);
-            draw_control_hints(app.small, label, 960, 600, 230, theme.text, false);
-        }
-    }
-    else draw_game_files();
+    GameCard cards[CATALOG_SOURCE_COUNT];
+    static GameRow rows[GAME_ROW_CAPACITY];
+    size_t count = game_page_rows(cards, rows);
+    draw_strip();
+    for (unsigned s = 0; s < CATALOG_SOURCE_COUNT; ++s) draw_card((CatalogSource)s, &cards[s]);
+    draw_files(cards, rows, count);
+    draw_set(rows, count);
+    if (app.game_layer) draw_layer();
+    else draw_page_footer(cards);
 }
 
 void draw_trailer(void) {

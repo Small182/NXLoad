@@ -14,7 +14,7 @@ static bool hint_key(const char *name) {
     static const char *const keys[] = {
         "A", "B", "X", "Y", "L", "R", "ZL", "ZR",
         "+", "-", "−", "←", "→", "↑", "↓",
-        "L / R", "← / →", "↑ / ↓", "ZR + X"
+        "L / R", "← / →", "↑ / ↓", "ZR + X", "L3"
     };
     for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); ++i)
         if (!strcmp(keys[i], name)) return true;
@@ -23,7 +23,7 @@ static bool hint_key(const char *name) {
 
 static int hint_single_width(const char *name, int height) {
     if (!strcmp(name, "−") || !strcmp(name, "-")) return height - 4;
-    if (!strcmp(name, "ZL") || !strcmp(name, "ZR")) return height + 10;
+    if (!strcmp(name, "ZL") || !strcmp(name, "ZR") || !strcmp(name, "L3")) return height + 10;
     if ((strlen(name) == 1 && strchr("ABXY", name[0])) ||
         !strcmp(name, "←") || !strcmp(name, "→") ||
         !strcmp(name, "↑") || !strcmp(name, "↓"))

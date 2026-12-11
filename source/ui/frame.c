@@ -177,25 +177,8 @@ static void prepare_frame(void) {
         touch_library_covers();
     } else if (app.screen == GAME) {
         touch_game_cover();
-        if (app.game_tab == GAME_OVERVIEW) {
-        } else if (app.game_tab == GAME_MEDIA) {
-            touch_screenshot();
-        } else {
-            FileRow rows[CATALOG_SOURCE_COUNT * (CATALOG_FILE_COUNT + 2)];
-            size_t count = file_rows(rows);
-            /* R3 item 4: the ring never rests on a source heading or a status
-             * line. On entry and whenever the rows rebuild (a source loads,
-             * a source is switched off) it snaps to the first file row and
-             * scrolls it into view; with no file row yet, nothing is focused. */
-            if (app.file_index >= count || !rows[app.file_index].file)
-                for (size_t i = 0; i < count; ++i)
-                    if (rows[i].file) {
-                        app.file_index = i;
-                        app.file_scroll = SDL_min(app.file_scroll, (int)(i - 1) * FILE_STEP);
-                        break;
-                    }
-            if (count) app.file_scroll = clamp_file_scroll(app.file_scroll, count);
-        }
+        if (app.game_layer) touch_screenshot();
+        game_page_settle();
     }
 }
 
@@ -267,7 +250,7 @@ void draw(void) {
         };
         draw_help_footer(footers[library_back_step()]);
     } else if (app.screen == GAME) {
-        draw_help_footer("← / →  Вкладки    Y  Вибране    B  Назад    +  Опції");
+        /* R5: the game page draws its own footer (it counts the marks). */
     } else {
         /* Design §2.7: X marks, Y acts on the marked rows (else the focused
          * one), ZL puts back what Y took off the queue. */

@@ -9,5 +9,13 @@ void input_trailer(u64 buttons);
 void close_trailer(void);
 void input_fullscreen_shot(u64 buttons);
 void input_game(u64 buttons);
+/* R5 game page: focus each frame, «+» items, and the set the dialog adds. */
+void game_page_settle(void);
+void game_page_mark_all(void);
+bool game_page_all_marked(void);
+void game_page_retry(void);
+bool game_page_failed(void);
+void game_batch_enqueue(bool install);
+void game_batch_cancel(void);
 
 #endif

@@ -1177,6 +1177,7 @@ void catalog_probe_size(GameFile *file, atomic_bool *cancel) {
         datanodes_size(curl, url, cancel, file->size);
     curl_easy_cleanup(curl);
     if (size) {
+        file->bytes = size;
         static const char *const units[] = {"B", "KiB", "MiB", "GiB", "TiB"};
         double value = (double)size;
         unsigned unit = 0;

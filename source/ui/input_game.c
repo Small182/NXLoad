@@ -216,7 +216,7 @@ void game_set_describe(GameSet *set) {
                 {
                 char from[48];
                 snprintf(from, sizeof(from), tr("з %s"), source_name((CatalogSource)s));
-                snprintf(parts[part_count++], sizeof(parts[0]), "%s %s", label, from);
+                snprintf(parts[part_count++], sizeof(parts[0]), "%.78s %.47s", label, from);
             }
         }
     for (size_t i = 0; i < part_count; ++i) {

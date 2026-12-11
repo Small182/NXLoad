@@ -18,6 +18,7 @@
 #include "ui/toast.h"
 #include "ui/parts.h"
 #include "ui/dialog.h"
+#include "ui/screen_downloads.h"
 #include "app/units.h"
 #include "app/view.h"
 #include "app/transfer_state.h"
@@ -290,8 +291,12 @@ static void draw_file_row(const GameRow *r, const GameCard *card, int y, bool fo
         return;
     }
     char state[64] = "";
+    SDL_Color ink = theme.text;
     if (queued == 1) snprintf(state, sizeof(state), "%s", tr("у черзі"));
-    else {
+    else if (downloads_failed()) {
+        snprintf(state, sizeof(state), "%s", tr("не вдалося"));
+        ink = theme.error;
+    } else {
         uint64_t have = atomic_load(&app.download.received), total = atomic_load(&app.download.total);
         char percent[16] = "";
         if (total && transfer_stage() == 0) format_percent(percent, sizeof(percent), SDL_min(100.0, 100.0 * have / total));
@@ -299,7 +304,7 @@ static void draw_file_row(const GameRow *r, const GameCard *card, int y, bool fo
         else snprintf(state, sizeof(state), "%s", tr(transfer_stage() == 2 ? "встановлюється" :
                                                      transfer_stage() == 1 ? "розпаковується" : "завантажується"));
     }
-    right_text(app.small, state, FILES_X + FILES_W - size_w - 16, y + 8, size_w, theme.text);
+    right_text(app.small, state, FILES_X + FILES_W - size_w - 16, y + 8, size_w, ink);
     right_text(app.small, size, FILES_X + FILES_W - size_w - 16, y + 34, size_w, theme.text2);
 }
 

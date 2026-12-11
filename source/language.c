@@ -512,6 +512,7 @@ static const struct {
     {"розпаковується", "unpacking"},
     {"розпакувати", "unpack"},
     {"у черзі", "queued"},
+    {"не вдалося", "failed"},
     {"ще %zu джерел", "%zu more sources"},
     {"ще %zu джерела", "%zu more sources"},
     {"ще %zu джерело", "%zu more source"},

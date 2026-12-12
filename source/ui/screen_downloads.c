@@ -324,10 +324,10 @@ static void draw_now(void) {
     rect(x, bar_y, bar_w, 8, theme.track);
     if (app.download_busy && stage == 1 && !total) {
         int travel = bar_w - marker, offset = (int)(SDL_GetTicks64() / 8 % (2 * travel));
-        rect(x + SDL_min(offset, 2 * travel - offset), bar_y, marker, 8, theme.accent);
+        rect(x + SDL_min(offset, 2 * travel - offset), bar_y, marker, 8, theme.download);
     } else if (total) {
         rect(x, bar_y, (int)(bar_w * SDL_min(1.0, (double)have / total)), 8,
-             app.download_paused ? theme.text3 : theme.accent);
+             app.download_paused ? theme.text3 : theme.download);
     }
     draw_progress_line(x, CARD_Y + 154, right, stage, copying);
 }

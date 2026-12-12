@@ -24,6 +24,7 @@ typedef struct Theme {
     SDL_Color ring_a;     /* the focus ring pulses from ring_a to ring_b (TOK-1 §5.4) */
     SDL_Color ring_b;
     SDL_Color track;      /* progress and scroll tracks */
+    SDL_Color download;   /* a running download: the header pill, the «Зараз» bar (R9, hue ~185°) */
 } Theme;
 
 /* The current theme (apply_theme copies it from the settings) and the OLED

@@ -131,7 +131,7 @@ static void pill_state(Pill *pill) {
         if (!now) snprintf(pill->state, sizeof(pill->state), "%s", head);
         return;
     }
-    pill->ink = theme.accent;
+    pill->ink = theme.download;
     if (pill->share >= 0) {
         char percent[16];
         format_percent(percent, sizeof(percent), pill->share * 100.0);

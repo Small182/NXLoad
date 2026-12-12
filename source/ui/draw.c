@@ -40,6 +40,7 @@ const Theme theme_oled = {
     .ring_a = HEX(0x1989C6),
     .ring_b = HEX(0x89F0F2),
     .track = HEX(0x464646),
+    .download = HEX(0x2CCFDB),
 };
 static const Theme theme_light = {
     .background = HEX(0xFFFFFF),
@@ -60,6 +61,7 @@ static const Theme theme_light = {
     .ring_a = HEX(0x1677AC),
     .ring_b = HEX(0x084A4B),
     .track = HEX(0xAEAEAE),
+    .download = HEX(0x00707A),
 };
 Theme theme;
 

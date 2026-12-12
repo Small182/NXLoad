@@ -704,12 +704,13 @@ static void romshq_file_title(xmlNodePtr node, char title[CATALOG_TEXT]) {
 }
 
 /* «Mirror 2» or «Mirror 3» anywhere in the label («Update Mirror 2»,
- * «Mirror #3»): the extra copies of a file the page already lists. */
+ * «Mirror #3»): the extra copies of a file the page already lists. Not
+ * «Mirror 20», «Mirror 2D» or «Mirror 2.0». */
 static bool romshq_extra_mirror(const char *label) {
     for (const char *p = strcasestr(label, "mirror"); p; p = strcasestr(p + 1, "mirror")) {
         const char *q = p + 6;
         while (*q == ' ' || *q == '#') ++q;
-        if ((*q == '2' || *q == '3') && !isdigit((unsigned char)q[1])) return true;
+        if ((*q == '2' || *q == '3') && !isalnum((unsigned char)q[1]) && q[1] != '.') return true;
     }
     return false;
 }

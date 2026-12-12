@@ -57,11 +57,11 @@ static void url_host(const char *url, char *host, size_t capacity) {
         return;
     }
     start += 3;
-    size_t n = strcspn(start, "/?#:@");
-    if (start[n] == '@') { /* user info: skip it */
-        start += n + 1;
-        n = strcspn(start, "/?#:");
-    }
+    /* User info («user:pass@host»): skip it, «@» only before the path. */
+    size_t authority = strcspn(start, "/?#");
+    const char *at = memchr(start, '@', authority);
+    if (at) start = at + 1;
+    size_t n = strcspn(start, "/?#:");
     snprintf(host, capacity, "%.*s", (int)(n < capacity - 1 ? n : capacity - 1), start);
 }
 
@@ -253,7 +253,7 @@ void finish_download(void) {
             const char *why = strcmp(state, "failed") ? "" : result;
             log_info("transfer %s: %s, %llu MiB%s%.*s", state, source_name(&app.active_transfer),
                      (unsigned long long)(atomic_load(&app.download.received) >> 20), *why ? ", " : "",
-                     log_cut(why, 48), why);
+                     log_cut(why, 40), why);
         }
         if (app.download.update_staged) {
             app.update_ready = true;

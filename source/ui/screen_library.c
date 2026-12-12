@@ -27,7 +27,7 @@ static void draw_grid_cover(SDL_Texture *cover, const char *title, int x, int y,
     int w, h;
     if (!cover || SDL_QueryTexture(cover, NULL, NULL, &w, &h) || w <= 0 || h <= 0) {
         rect(x, y, size, size, theme.surface);
-        ring(x, y, size, size, 0, 1, theme.line);
+        ring(x, y, size, size, 0, 1, theme.separator);
         centered_text(app.small, title, x + 10, y + size / 2 - 22, size - 20, theme.text2);
         return;
     }

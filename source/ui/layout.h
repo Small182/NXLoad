@@ -27,10 +27,11 @@
 #define CONTENT_TOP 97
 #define CONTENT_BOTTOM 636
 
-/* The footer hint row: right edge 1220, text baseline 683; 8 px from a
- * glyph to its words, 16 px between hints. */
+/* The footer hint row: right edge 1220, the words' top at 675 as Hub draws
+ * them (BUTTON_POS.y, top-aligned); 8 px from a glyph to its words, 16 px
+ * between hints. Labels shrink to 0.6 of their width before a hint drops. */
 #define FOOTER_RIGHT 1220
-#define FOOTER_TEXT_Y 683
+#define FOOTER_TEXT_TOP 675
 #define FOOTER_GLYPH_GAP 8
 #define FOOTER_HINT_GAP 16
 /* Hub's hint glyph height. */

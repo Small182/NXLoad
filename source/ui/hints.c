@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "language.h"
+#include "platform/log.h"
 #include "ui/draw.h"
 #include "ui/layout.h"
 #include "ui/parts.h"
@@ -400,8 +401,14 @@ void hide_help_footer(bool hidden) {
 /* TOK-1 §5.3: Hub's footer row. Hints sit right-aligned against x 1220 in
  * Hub's order, from the right: A, B, X, Y, ZR + Y, R3, L3, R, L, ZR, ZL, +,
  * −, arrows (our «ZR + X» takes the ZR + Y place, «L / R» the R place). The
- * words are app.normal with their baseline at 683, the glyph is centred on
- * them, 8 px from glyph to words and 16 px between hints. */
+ * words are app.normal with their top at 675, the glyph is centred on them,
+ * 8 px from glyph to words and 16 px between hints. When the row is too
+ * wide the labels shrink (ellipsised) down to 0.6 of their width, as Hub
+ * scales its row down to 0.6; only below that does the lowest-ranked hint
+ * drop, and the drop is logged once per footer text. */
+/* The footer text whose dropped hints were last logged. */
+static char dropped_for[256];
+
 static int footer_rank(const char *key) {
     static const char *const order[] = {
         "A", "B", "X", "Y", "ZR + X", "R3", "L3", "L / R", "R", "L", "ZR", "ZL", "+", "−", "-",
@@ -431,7 +438,7 @@ static void draw_footer_row(const char *message) {
         }
     }
     TTF_Font *font = app.normal;
-    const int height = FOOTER_GLYPH, baseline = FOOTER_TEXT_Y, top = baseline - TTF_FontAscent(font);
+    const int height = FOOTER_GLYPH, top = FOOTER_TEXT_TOP, baseline = top + TTF_FontAscent(font);
     /* The glyph's centre on the middle of the words' capitals. */
     const int glyph_y = baseline - TTF_FontAscent(font) * 7 / 20 - height / 2;
     if (!field_count || field_count % 2) {
@@ -453,14 +460,38 @@ static void draw_footer_row(const char *message) {
         }
         order[j] = i;
     }
+    int words[14], badges[14];
+    for (size_t n = 0; n < count; ++n) {
+        words[n] = width_of(font, fields[2 * order[n] + 1]);
+        badges[n] = hint_badge_width(fields[2 * order[n]], height);
+    }
+    /* Fit: shrink the labels, never below 0.6; drop from the low rank end. */
+    const int avail = FOOTER_RIGHT - LINE_LEFT;
+    double scale = 1.0;
+    size_t shown = count;
+    while (shown) {
+        int fixed = (int)(shown - 1) * FOOTER_HINT_GAP, text_total = 0;
+        for (size_t n = 0; n < shown; ++n) {
+            fixed += badges[n] + FOOTER_GLYPH_GAP;
+            text_total += words[n];
+        }
+        if (fixed + text_total <= avail) { scale = 1.0; break; }
+        scale = text_total ? (double)(avail - fixed) / text_total : 0.0;
+        if (scale >= 0.6) break;
+        --shown;
+    }
+    if (shown < count && strcmp(dropped_for, message)) {
+        snprintf(dropped_for, sizeof(dropped_for), "%s", message);
+        log_info("footer: %zu of %zu hints do not fit, first dropped: %s", count - shown, count,
+                 fields[2 * order[shown]]);
+    }
     int right = FOOTER_RIGHT;
     footer_glyphs = true;
-    for (size_t n = 0; n < count; ++n) {
+    for (size_t n = 0; n < shown; ++n) {
         const char *key = fields[2 * order[n]], *label = fields[2 * order[n] + 1];
-        int words = width_of(font, label), badge = hint_badge_width(key, height);
-        if (right - words - FOOTER_GLYPH_GAP - badge < LINE_LEFT) break;
-        text(font, label, right - words, top, words + 2, theme.text2);
-        right -= words + FOOTER_GLYPH_GAP + badge;
+        int w = scale < 1.0 ? (int)(words[n] * scale) : words[n];
+        text(font, label, right - w, top, w + 2, theme.text2);
+        right -= w + FOOTER_GLYPH_GAP + badges[n];
         hint_badge(key, right, glyph_y, height, theme.text2);
         right -= FOOTER_HINT_GAP;
     }

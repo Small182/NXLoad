@@ -127,6 +127,7 @@ static void draw_button(const char *label, int x, int y, int w, bool focused,
     /* README §3.1: the focused button is raised with the ring; holding A fills
      * an accent bar under the label, never behind it (text on accent fails). */
     round_rect(x, y, w, BUTTON_H, CORNER, focused ? theme.surface2 : theme.surface);
+    layout_box("button", x, y, w, BUTTON_H);
     if (focused) focus_ring(x, y, w, BUTTON_H, CORNER);
     if (progress > 0) {
         int fill = (int)((w - 24) * SDL_min(1.0, progress));
@@ -153,6 +154,7 @@ void dialog_draw(const Dialog *dialog) {
                  (dialog->status ? 12 + LINE_H : 0) + 28 + BUTTON_H + PAD;
     int y = (720 - height) / 2;
     round_rect(PANEL_X, y, PANEL_W, height, CORNER, theme.surface);
+    layout_box("dialog", PANEL_X, y, PANEL_W, height);
     ring(PANEL_X, y, PANEL_W, height, CORNER, 2, theme.line);
     int x = PANEL_X + PAD, width = PANEL_W - 2 * PAD;
     y += PAD;
@@ -169,6 +171,7 @@ void dialog_draw(const Dialog *dialog) {
              * takes a button and the row is the selected value: a bar only. */
             if (on && ordinary) {
                 round_rect(x, y + 4, width, ROW_H - 8, CORNER, theme.surface2);
+                layout_box("row", x, y + 4, width, ROW_H - 8);
                 focus_ring(x, y + 4, width, ROW_H - 8, CORNER);
             } else if (on) {
                 rect(x, y + 14, 4, ROW_H - 28, theme.accent);

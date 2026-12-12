@@ -21,6 +21,7 @@ static void draw_update_details(const char *version) {
     /* A layer: the ring of the settings row below goes with the scrim. */
     scrim();
     rect(140, 106, 1000, 508, theme.surface);
+    layout_box("dialog", 140, 106, 1000, 508);
     text(app.large, "Деталі оновлення", 176, 126, UPDATE_NOTES_WIDTH, theme.text);
     text(app.small, version, 176, 178, UPDATE_NOTES_WIDTH, theme.text2);
     if (!app.update_line_count)
@@ -39,9 +40,11 @@ static void draw_update_details(const char *version) {
         int thumb = SDL_max(16, height * UPDATE_NOTES_ROWS / app.update_line_count);
         int top = (height - thumb) * app.update_details_scroll / (app.update_line_count - UPDATE_NOTES_ROWS);
         rect(1107, UPDATE_NOTES_Y, 3, height, theme.track);
+        layout_box("scrollbar", 1107, UPDATE_NOTES_Y, 3, height);
         rect(1107, UPDATE_NOTES_Y + top, 3, thumb, theme.accent);
     }
     rect(820, 567, 278, 38, theme.surface2);
+    layout_box("button", 820, 567, 278, 38);
     draw_control_hints(app.small, "B  Назад", 832, 576, 250, theme.text, true);
 }
 
@@ -111,7 +114,9 @@ static void draw_update_spinner(int x, int y) {
 
 void draw_update_progress(void) {
     rect(0, 0, 1280, 720, theme.background);
+    layout_box("screen", 0, 0, 1280, 720);
     rect(190, 216, 900, 268, theme.surface);
+    layout_box("dialog", 190, 216, 900, 268);
     text(app.large, "Оновлення NXLoad", 224, 245, 828, theme.text);
     if (update_waiting_for_install()) {
         centered_text(app.normal, "Очікуйте встановлення", 224, 323, 828, theme.accent);

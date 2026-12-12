@@ -101,6 +101,7 @@ static int draw_chip(int x, const char *label, bool removable, int max_w) {
     const char *shown = tr(label);
     int text_w = SDL_min(width_of(app.small, shown), max_w - 32 - (removable ? 24 : 0)), w = text_w + 32 + (removable ? 24 : 0);
     round_rect(x, CHIP_Y, w, CHIP_HEIGHT, CHIP_HEIGHT / 2, theme.surface);
+    layout_box("chip", x, CHIP_Y, w, CHIP_HEIGHT);
     text(app.small, shown, x + 16, CHIP_Y + (CHIP_HEIGHT - TTF_FontHeight(app.small)) / 2, text_w + 2, theme.text);
     if (removable) {
         int cx = x + 16 + text_w + 14, cy = CHIP_Y + CHIP_HEIGHT / 2;
@@ -185,6 +186,7 @@ void draw_library(void) {
         int y = GRID_Y + (int)(i / GRID_COLUMNS) * GRID_STEP_Y - app.grid_scroll;
         SDL_Texture *cover = cover_peek(entry_game(entry), entry->metadata);
         draw_grid_cover(cover, entry_title(entry), x, y, size);
+        layout_box("tile", x, y, size, size);
         if (app.favorites_count) {
             char key[CATALOG_TEXT];
             make_favorite_key(key, entry_title(entry));
@@ -217,6 +219,7 @@ void draw_library(void) {
 
 void draw_filters(void) {
     rect(226, 165, 828, 360, theme.surface);
+    layout_box("dialog", 226, 165, 828, 360);
     rect(226, 165, 828, 3, theme.accent);
     text(app.large, "Сортування та жанри", 253, 190, 780, theme.text);
     char line[192];

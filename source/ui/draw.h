@@ -51,6 +51,20 @@ void draw_focus_ring(void);
 /* How many focus rings were drawn since the last call (README §3.1: one
  * per frame); the desktop harness reads it at every present. */
 unsigned focus_rings_take(void);
+/* GRID-1 layout check: the desktop build records each container box drawn
+ * in a frame (kind: card, row, panel, layer, button, tile, dialog, ring,
+ * scrollbar, chip, toast, screen, dim); the harness takes them at every
+ * present. The Switch build compiles the record out. */
+#ifdef __SWITCH__
+#define layout_box(kind, x, y, w, h) ((void)0)
+#else
+typedef struct LayoutBox {
+    const char *kind;
+    int x, y, w, h;
+} LayoutBox;
+void layout_box(const char *kind, int x, int y, int w, int h);
+size_t layout_boxes_take(const LayoutBox **boxes);
+#endif
 /* Inactive text: half way from ink to the colour under it (README §3.1). */
 SDL_Color dim(SDL_Color ink, SDL_Color under);
 void free_text_cache(void);

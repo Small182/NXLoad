@@ -249,6 +249,7 @@ static void draw_tabs(void) {
 static void draw_switch_row(SettingRow row, int y, bool focused) {
     SDL_Color fill = focused ? theme.surface2 : theme.surface;
     round_rect(LIST_X, y, LIST_W, ROW_H, CORNER, fill);
+    layout_box("row", LIST_X, y, LIST_W, ROW_H);
     if (focused) focus_ring(LIST_X, y, LIST_W, ROW_H, CORNER);
     char line[CATALOG_TEXT + 128];
     bool alert = false, second = row_line(row, line, sizeof(line), &alert);
@@ -284,6 +285,7 @@ static void draw_button_row(SettingRow row, int y, bool focused) {
     w = SDL_min(w, LIST_W);
     int h = state ? ROW_H : BUTTON_H;
     round_rect(LIST_X, y, w, h, CORNER, focused ? theme.surface2 : theme.surface);
+    layout_box(state ? "row" : "button", LIST_X, y, w, h);
     if (focused) focus_ring(LIST_X, y, w, h, CORNER);
     if (state) {
         text(app.normal, label, LIST_X + 24, y + 6, w - 48, theme.text);
@@ -295,6 +297,7 @@ static void draw_button_row(SettingRow row, int y, bool focused) {
 
 static void draw_panel(SettingRow row) {
     round_rect(PANEL_X, LIST_Y, PANEL_W, PANEL_H, CORNER, theme.surface);
+    layout_box("panel", PANEL_X, LIST_Y, PANEL_W, PANEL_H);
     int x = PANEL_X + PANEL_PAD, width = PANEL_W - 2 * PANEL_PAD;
     text(app.normal, row_label(row), x, LIST_Y + 24, width, theme.text);
     const char *first, *second;
@@ -319,6 +322,7 @@ void draw_settings(void) {
     if (app.settings_tab == SETTINGS_TAB_ABOUT) {
         /* The version line: not focusable. */
         round_rect(LIST_X, y, LIST_W, ROW_H, CORNER, theme.surface);
+        layout_box("row", LIST_X, y, LIST_W, ROW_H);
         text(app.normal, "Версія", LIST_X + 20, y + (ROW_H - TTF_FontHeight(app.normal)) / 2, 300, theme.text);
         right_text(app.normal, NXLOAD_VERSION, LIST_X + LIST_W - 320, y + (ROW_H - TTF_FontHeight(app.normal)) / 2,
                    300, theme.text2);

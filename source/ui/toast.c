@@ -149,6 +149,7 @@ void toast_draw(int right) {
         int width = toast_width(t);
         int y = BOTTOM - HEIGHT - (int)(count - 1 - i) * (HEIGHT + GAP), x = right - width;
         round_rect(x, y, width, HEIGHT, CORNER, theme.surface2);
+        layout_box("toast", x, y, width, HEIGHT);
         icon(t->kind, x + PAD + ICON / 2, y + HEIGHT / 2);
         int after = right - PAD;
         if (key_shown(t)) {

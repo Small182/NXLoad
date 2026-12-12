@@ -147,6 +147,7 @@ static int draw_pill(int right) {
     pill_state(&pill);
     const int w = pill.busy ? PILL_BUSY_W : PILL_EMPTY_W, x = right - w, y = MIDDLE - PILL_H / 2;
     round_rect(x, y, w, PILL_H, PILL_H / 2, theme.surface);
+    layout_box("chip", x, y, w, PILL_H);
     ring(x, y, w, PILL_H, PILL_H / 2, 1, theme.line);
     const int pad = pill.busy ? 12 : 8;
     int glyph = draw_hint_glyph("ZR", x + pad + hint_glyph_width("ZR"), MIDDLE - 15, theme.text2);
@@ -187,6 +188,7 @@ static void draw_title(int room_right) {
         int room = room_right - x, body_w = width_of(app.normal, banner);
         if (body_w + 32 <= room) {
             round_rect(x, MIDDLE - 18, body_w + 32, 36, 18, theme.surface);
+            layout_box("chip", x, MIDDLE - 18, body_w + 32, 36);
             text(app.normal, banner, x + 16, MIDDLE - body_h / 2, body_w + 4, ink);
         } else if (body_w <= room) {
             text(app.normal, banner, x, ON_BASELINE(app.normal), room, ink);

@@ -183,6 +183,23 @@ unsigned focus_rings_take(void) {
     return n;
 }
 
+#ifndef __SWITCH__
+static LayoutBox layout_boxes[512];
+static size_t layout_count;
+
+void layout_box(const char *kind, int x, int y, int w, int h) {
+    if (layout_count < sizeof(layout_boxes) / sizeof(layout_boxes[0]))
+        layout_boxes[layout_count++] = (LayoutBox){kind, x, y, w, h};
+}
+
+size_t layout_boxes_take(const LayoutBox **boxes) {
+    size_t n = layout_count;
+    *boxes = layout_boxes;
+    layout_count = 0;
+    return n;
+}
+#endif
+
 void ring(int x, int y, int w, int h, int radius, int thickness, SDL_Color color) {
     if (w <= 0 || h <= 0) return;
     radius = SDL_min(radius, SDL_min(w, h) / 2);
@@ -229,6 +246,7 @@ void scrim(void) {
     SDL_GetRenderDrawBlendMode(app.renderer, &mode);
     SDL_SetRenderDrawBlendMode(app.renderer, SDL_BLENDMODE_BLEND);
     rect(0, 0, 1280, 720, theme.scrim);
+    layout_box("dim", 0, 0, 1280, 720);
     SDL_SetRenderDrawBlendMode(app.renderer, mode);
 }
 
@@ -258,6 +276,7 @@ void draw_focus_ring(void) {
          pending_ring.h + 2 * RING_REACH, radius, RING_STROKE, ring_color());
     if (pending_ring.clipped) SDL_RenderSetClipRect(app.renderer, NULL);
     ++focus_rings;
+    layout_box("ring", pending_ring.x, pending_ring.y, pending_ring.w, pending_ring.h);
     pending_ring.set = false;
 }
 

@@ -89,6 +89,7 @@ static size_t game_media_count(void) {
 
 static void draw_strip(void) {
     rect(40, STRIP_Y, 104, 104, theme.surface);
+    layout_box("tile", 40, STRIP_Y, 104, 104);
     fit_cover(cover_peek(&app.active_game, app.active_metadata), 40, STRIP_Y, 104, 104);
     bool favorite = favorite_index(app.favorite_key) < app.favorites_count;
     int title_x = 164;
@@ -227,6 +228,7 @@ static void draw_card(CatalogSource source, const GameCard *card) {
     SDL_Color back = active ? theme.surface2 : theme.surface;
     if (card->state == GAME_CARD_ERROR) back = mix(back, theme.error, 12);
     rect(x, y, CARD_W, CARD_H, back);
+    layout_box("card", x, y, CARD_W, CARD_H);
     if (active) rect(x, y, CARD_W, 4, theme.accent);
     bool off = card->state == GAME_CARD_DISABLED || card->state == GAME_CARD_NOT_IN_CATALOG;
     text(app.normal, source_name(source), x + 16, y + 12, 200, off ? theme.text2 : theme.text);
@@ -283,6 +285,7 @@ static void row_name(const GameFile *file, enum file_kind kind, const FileName *
 static void draw_file_row(const GameRow *r, const GameCard *card, int y, bool focused) {
     const GameDetails *details = &app.details[r->source];
     rect(FILES_X, y, FILES_W, ROW_H, theme.surface);
+    layout_box("row", FILES_X, y, FILES_W, ROW_H);
     if (focused) focus_ring(FILES_X, y, FILES_W, ROW_H, CORNER);
     char name[CATALOG_TEXT + 32], detail[96], size[40];
     bool marked;
@@ -354,11 +357,13 @@ static void draw_files(const GameCard *cards, const GameRow *rows, size_t count)
             int track = ZONE_H - 6, thumb = SDL_max(24, track * ROWS_SHOWN / (int)shown);
             int at = (int)((track - thumb) * top / (shown - ROWS_SHOWN));
             rect(FILES_X + FILES_W - 4, FILES_Y, 4, track, theme.track);
+            layout_box("scrollbar", FILES_X + FILES_W - 4, FILES_Y, 4, track);
             rect(FILES_X + FILES_W - 4, FILES_Y + at, 4, thumb, theme.text2);
         }
         return;
     }
     rect(FILES_X, FILES_Y, FILES_W, ZONE_H, theme.surface);
+    layout_box("panel", FILES_X, FILES_Y, FILES_W, ZONE_H);
     char line[160];
     switch (card->state) {
     case GAME_CARD_ERROR:
@@ -366,6 +371,7 @@ static void draw_files(const GameCard *cards, const GameRow *rows, size_t count)
         text(app.normal, line, FILES_X + 24, FILES_Y + 24, FILES_W - 48, theme.text);
         end_text(app.small, app.file_errors[source], FILES_X + 24, FILES_Y + 62, FILES_W - 48, theme.text2);
         rect(FILES_X + 24, FILES_Y + 110, 220, 52, theme.surface2);
+        layout_box("button", FILES_X + 24, FILES_Y + 110, 220, 52);
         focus_ring(FILES_X + 24, FILES_Y + 110, 220, 52, CORNER);
         draw_control_hints(app.normal, "A  Повторити", FILES_X + 44, FILES_Y + 121, 190, theme.text, false);
         break;
@@ -390,6 +396,7 @@ static void draw_files(const GameCard *cards, const GameRow *rows, size_t count)
 /* «Твій набір»: every marked file, from any source, with the space it needs. */
 static void draw_set(const GameRow *rows, size_t count) {
     rect(SET_X, FILES_Y, SET_W, ZONE_H, theme.surface);
+    layout_box("panel", SET_X, FILES_Y, SET_W, ZONE_H);
     size_t marked = 0;
     uint64_t bytes = 0;
     bool partial = false;
@@ -476,6 +483,7 @@ static void draw_layer(void) {
     scrim();
     const int x = 80, y = CONTENT_TOP, w = 1120, h = CONTENT_BOTTOM - CONTENT_TOP;
     round_rect(x, y, w, h, CORNER, theme.surface);
+    layout_box("dialog", x, y, w, h);
     text(app.large, "Опис і медіа", x + 32, y + 18, w - 64, theme.text);
     if (app.description) {
         int width, height;
@@ -506,6 +514,7 @@ static void draw_layer(void) {
             size_t i = first + k;
             int tx = x + 32 + (int)k * (tile_w + gap);
             rect(tx, strip_y, tile_w, tile_h, theme.surface2);
+            layout_box("tile", tx, strip_y, tile_w, tile_h);
             if (i < app.gallery.count) {
                 const CachedCover *shot = cover_peek_url(app.gallery.screenshots[i]);
                 if (shot && shot->texture) fill_cover(shot->texture, tx, strip_y, tile_w, tile_h);
@@ -560,6 +569,7 @@ void draw_trailer(void) {
     /* The player stays dark in both themes. */
     const SDL_Color black = theme_oled.background, light = theme_oled.text;
     rect(0, 0, 1280, 720, black);
+    layout_box("screen", 0, 0, 1280, 720);
     trailer_draw(app.renderer);
     const char *status = app.trailer_state == TRAILER_LOADING ? "Завантаження трейлера…" :
                          app.trailer_state == TRAILER_ERROR ? "Трейлер недоступний" :

@@ -328,6 +328,7 @@ void draw_panel(void) {
     refocus(list, count);
     scrim();
     rect(PANEL_LEFT, 0, PANEL_WIDTH, 720, theme.surface);
+    layout_box("layer", PANEL_LEFT, 0, PANEL_WIDTH, 720);
 
     const char *screen = app.screen == LIBRARY ? "Каталог" : app.screen == GAME ? "Гра" :
                          queue_side() ? "Черга" : "Збережені";
@@ -352,6 +353,7 @@ void draw_panel(void) {
         }
         if (i == focus) {
             round_rect(x - 8, y + 4, width + 16, ROW - 8, CORNER, theme.surface2);
+            layout_box("row", x - 8, y + 4, width + 16, ROW - 8);
             focus_ring(x - 8, y + 4, width + 16, ROW - 8, CORNER);
         }
         const char *key = glyph(list[i]);

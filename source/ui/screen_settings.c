@@ -346,10 +346,10 @@ void draw_settings(void) {
     if (app.settings_notice[0]) text(app.small, app.settings_notice, LIST_X, y + 4, LIST_W, theme.error);
     draw_panel(settings_focused_row());
 
-    /* Only the hints that act: L R between tabs (more than one tab), ← → on
-     * a switch, A on a switch or a button. */
+    /* Only the hints that act: ← → on a switch, A on a switch or a button.
+     * L / R between the tabs is not named (R9: the tab row shows it). */
     SettingRow focused = settings_focused_row();
     draw_help_footer(settings_row_is_switch(focused) ?
-                     "L / R  Вкладки    ← / →  Змінити    B  Закрити    A  Перемкнути" :
-                     "L / R  Вкладки    B  Закрити    A  Обрати");
+                     "← / →  Змінити    B  Закрити    A  Перемкнути" :
+                     "B  Закрити    A  Обрати");
 }

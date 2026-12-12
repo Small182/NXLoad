@@ -244,10 +244,10 @@ void draw(void) {
     else draw_downloads();
     if (app.screen == LIBRARY) {
         static const char *const footers[] = {
-            [BACK_SEARCH] = "A  Відкрити    B  Скинути пошук    X  Пошук    Y  Вибране    ZL  Фільтри    L / R  Вкладки    ZR  Завантаження    +  Опції",
-            [BACK_GENRE] = "A  Відкрити    B  Скинути жанр    X  Пошук    Y  Вибране    ZL  Фільтри    L / R  Вкладки    ZR  Завантаження    +  Опції",
-            [BACK_START] = "A  Відкрити    B  На початок    X  Пошук    Y  Вибране    ZL  Фільтри    L / R  Вкладки    ZR  Завантаження    +  Опції",
-            [BACK_EXIT] = "A  Відкрити    B  Вийти    X  Пошук    Y  Вибране    ZL  Фільтри    L / R  Вкладки    ZR  Завантаження    +  Опції",
+            [BACK_SEARCH] = "A  Відкрити    B  Скинути пошук    X  Пошук    Y  Вибране    ZL  Фільтри    +  Опції",
+            [BACK_GENRE] = "A  Відкрити    B  Скинути жанр    X  Пошук    Y  Вибране    ZL  Фільтри    +  Опції",
+            [BACK_START] = "A  Відкрити    B  На початок    X  Пошук    Y  Вибране    ZL  Фільтри    +  Опції",
+            [BACK_EXIT] = "A  Відкрити    B  Вийти    X  Пошук    Y  Вибране    ZL  Фільтри    +  Опції",
         };
         draw_help_footer(footers[library_back_step()]);
     } else if (app.screen == GAME) {
@@ -272,18 +272,18 @@ void draw(void) {
             if (undo_count()) snprintf(zl_text, sizeof(zl_text), tr("ZL  Повернути · %zu"), undo_count());
             /* Nothing on the queue side at all: no X, no Y. */
             bool markable = app.queue_count || now_present();
-            snprintf(legend, sizeof(legend), "%s%s%s%s%s%s%s%s%s    %s    %s", tr(a), *a ? "    " : "",
+            snprintf(legend, sizeof(legend), "%s%s%s%s%s%s%s%s%s    %s", tr(a), *a ? "    " : "",
                      tr("B  Назад"), markable ? "    " : "", markable ? tr("X  Позначити") : "",
                      y_text[0] ? "    " : "", y_text,
-                     zl_text[0] ? "    " : "", zl_text, tr("L / R  Вкладки"), tr("+  Опції"));
+                     zl_text[0] ? "    " : "", zl_text, tr("+  Опції"));
         } else if (!app.saved_count) {
             /* An empty «Збережені»: nothing to act on, only the way back. */
-            snprintf(legend, sizeof(legend), "%s    %s    %s", tr("B  Назад"), tr("L / R  Вкладки"), tr("+  Опції"));
+            snprintf(legend, sizeof(legend), "%s    %s", tr("B  Назад"), tr("+  Опції"));
         } else {
-            snprintf(legend, sizeof(legend), "%s    %s    %s    %s    %s    %s    %s",
+            snprintf(legend, sizeof(legend), "%s    %s    %s    %s    %s    %s",
                      tr("A  Встановити / розпакувати"), tr("B  Назад"), tr("X  Позначити"), tr("Y  Видалити…"),
                      tr(app.queue_count || app.download_busy ? "ZL  DBI після черги" : "ZL  Відкрити DBI"),
-                     tr("L / R  Вкладки"), tr("+  Опції"));
+                     tr("+  Опції"));
         }
         draw_help_footer(legend);
     }

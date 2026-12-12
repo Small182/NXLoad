@@ -316,7 +316,7 @@ static void draw_now(void) {
     /* The bar: progress, or a moving marker while unpacking has no total. */
     uint64_t have = atomic_load(&app.download.received), total = atomic_load(&app.download.total);
     const int bar_y = CARD_Y + 132, bar_w = right - x, marker = 172;
-    rect(x, bar_y, bar_w, 8, focused ? theme.surface : theme.surface2);
+    rect(x, bar_y, bar_w, 8, theme.track);
     if (app.download_busy && stage == 1 && !total) {
         int travel = bar_w - marker, offset = (int)(SDL_GetTicks64() / 8 % (2 * travel));
         rect(x + SDL_min(offset, 2 * travel - offset), bar_y, marker, 8, theme.accent);
@@ -392,7 +392,7 @@ static void draw_sd_bar(uint64_t saved_bytes) {
     const int middle = CARD_Y + 22, small = TTF_FontHeight(app.small);
     bool known = app.sd_known && app.sd_capacity;
     text(app.small, "microSD", LEFT, middle - small / 2, BAR_X - LEFT - 12, theme.text2);
-    rect(BAR_X, middle - 4, BAR_W, 8, theme.surface2);
+    rect(BAR_X, middle - 4, BAR_W, 8, theme.track);
     if (known) {
         uint64_t used = app.sd_capacity > app.sd_free ? app.sd_capacity - app.sd_free : 0;
         uint64_t saved = SDL_min(saved_bytes, used);

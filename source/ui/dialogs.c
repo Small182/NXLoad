@@ -38,7 +38,7 @@ static void draw_update_details(const char *version) {
         int height = UPDATE_NOTES_LINE * UPDATE_NOTES_ROWS;
         int thumb = SDL_max(16, height * UPDATE_NOTES_ROWS / app.update_line_count);
         int top = (height - thumb) * app.update_details_scroll / (app.update_line_count - UPDATE_NOTES_ROWS);
-        rect(1107, UPDATE_NOTES_Y, 3, height, theme.line);
+        rect(1107, UPDATE_NOTES_Y, 3, height, theme.track);
         rect(1107, UPDATE_NOTES_Y + top, 3, thumb, theme.accent);
     }
     rect(820, 567, 278, 38, theme.surface2);
@@ -123,7 +123,7 @@ void draw_update_progress(void) {
     if (!total) return;
     uint64_t have = atomic_load(&app.download.received);
     double progress = SDL_min(1.0, (double)have / total);
-    rect(224, 382, 828, 8, theme.line);
+    rect(224, 382, 828, 8, theme.track);
     rect(224, 382, (int)(828 * progress), 8, theme.accent);
     char line[96];
     snprintf(line, sizeof(line), tr("%.1f%%  ·  %.1f / %.1f МіБ  ·  %.1f МіБ/с"),

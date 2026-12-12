@@ -156,7 +156,7 @@ static int draw_pill(int right) {
     text(app.small, pill.name, left, text_y, inner_right - state_w - 10 - left, theme.text);
     /* The 4 px bar under them, inside the capsule. */
     const int bar_y = MIDDLE + 10, bar_w = inner_right - left;
-    rect(left, bar_y, bar_w, 4, theme.surface2);
+    rect(left, bar_y, bar_w, 4, theme.track);
     if (pill.share > 0) rect(left, bar_y, (int)(bar_w * pill.share), 4, pill.ink);
     return x;
 }

@@ -15,42 +15,51 @@ static struct {
     uint64_t used;
 } text_cache[TEXT_SLOTS];
 static uint64_t text_use;
-/* The colour tokens of design README §3.2, one table per theme. No colour is
+/* The colour tokens of design README §3.2, with the values and the new
+ * tokens of TOK-1 §5.1 (Hub OLED Black) and §5.5 (light, mirrored), one table per theme. No colour is
  * written anywhere else: harness tools/gate/colour_check.py reads these two
  * tables, checks the contrast pairs and fails on a colour literal outside. */
 #define HEX(rgb) {(Uint8)((rgb) >> 16), (Uint8)((rgb) >> 8), (Uint8)(rgb), 255}
 #define HEXA(rgb, alpha) {(Uint8)((rgb) >> 16), (Uint8)((rgb) >> 8), (Uint8)(rgb), alpha}
 const Theme theme_oled = {
     .background = HEX(0x000000),
-    .surface = HEX(0x111111),
-    .surface2 = HEX(0x1C1C1C),
-    .line = HEX(0x2A2A2A),
-    .text = HEX(0xF2F2F2),
-    .text2 = HEX(0xA8A8A8),
-    .text3 = HEX(0x8A8A8A),
-    .accent = HEX(0x32FFCF),
+    .surface = HEX(0x121212),
+    .surface2 = HEX(0x323232),
+    .line = HEX(0xFBFBFB),
+    .separator = HEX(0x707070),
+    .text = HEX(0xFBFBFB),
+    .text2 = HEX(0xD1D1D1),
+    .text3 = HEX(0xA0A0A0),
+    .accent = HEX(0x00FFC8),
     .on_accent = HEX(0x000000),
-    .error = HEX(0xFF8A7D),
+    .error = HEX(0xFF7759),
     .done = HEX(0x6FD39A),
     .update = HEX(0xFFC857),
     .dlc = HEX(0xC9A2FF),
-    .scrim = HEXA(0x000000, 168),
+    .scrim = HEXA(0x000000, 180),
+    .ring_a = HEX(0x1989C6),
+    .ring_b = HEX(0x89F0F2),
+    .track = HEX(0x464646),
 };
 static const Theme theme_light = {
-    .background = HEX(0xF4F6F8),
-    .surface = HEX(0xFFFFFF),
-    .surface2 = HEX(0xE9EEF3),
-    .line = HEX(0xD5DBE2),
-    .text = HEX(0x111418),
-    .text2 = HEX(0x4A5563),
-    .text3 = HEX(0x5B6573),
-    .accent = HEX(0x00806A),
+    .background = HEX(0xFFFFFF),
+    .surface = HEX(0xF2F2F2),
+    .surface2 = HEX(0xCACACA),
+    .line = HEX(0x060606),
+    .separator = HEX(0x7B7B7B),
+    .text = HEX(0x060606),
+    .text2 = HEX(0x2D2D2D),
+    .text3 = HEX(0x505050),
+    .accent = HEX(0x00614C),
     .on_accent = HEX(0xFFFFFF),
-    .error = HEX(0xB42318),
-    .done = HEX(0x1A7F45),
-    .update = HEX(0x9A5B00),
-    .dlc = HEX(0x7A3FC4),
-    .scrim = HEXA(0x111418, 128),
+    .error = HEX(0xA71E00),
+    .done = HEX(0x1E613B),
+    .update = HEX(0x744E00),
+    .dlc = HEX(0x6600F2),
+    .scrim = HEXA(0xFFFFFF, 180),
+    .ring_a = HEX(0x1677AC),
+    .ring_b = HEX(0x084A4B),
+    .track = HEX(0xAEAEAE),
 };
 Theme theme;
 

@@ -151,7 +151,7 @@ static void kind_box(int x, int y, enum file_kind kind, bool present, SDL_Color 
         round_rect(x, y, 74, 28, 6, kind_color(kind));
         centered_text(app.small, kind_label(kind), x, y + 3, 74, theme.on_accent);
     } else {
-        ring(x, y, 74, 28, 6, 1, theme.line);
+        ring(x, y, 74, 28, 6, 1, theme.separator);
         rect(x + 8, y, 10, 1, fill_back);
         rect(x + 30, y, 10, 1, fill_back);
         rect(x + 52, y, 10, 1, fill_back);
@@ -240,8 +240,8 @@ static void draw_card(CatalogSource source, const GameCard *card) {
     for (int s = 0; s < GAME_SLOT_COUNT; ++s) {
         int sx = x + 16 + s * 120, sy = y + 52;
         if (card->state == GAME_CARD_LOADING) {
-            round_rect(sx, sy, 74, 28, 6, theme.line);
-            rect(sx, sy + 38, 88, 14, theme.line);
+            round_rect(sx, sy, 74, 28, 6, theme.separator);
+            rect(sx, sy + 38, 88, 14, theme.separator);
             continue;
         }
         bool present = card->state == GAME_CARD_READY && card->slot[s];
@@ -352,7 +352,7 @@ static void draw_files(const GameCard *cards, const GameRow *rows, size_t count)
         if (shown > ROWS_SHOWN) {
             int track = ZONE_H - 6, thumb = SDL_max(24, track * ROWS_SHOWN / (int)shown);
             int at = (int)((track - thumb) * top / (shown - ROWS_SHOWN));
-            rect(FILES_X + FILES_W - 4, FILES_Y, 4, track, theme.line);
+            rect(FILES_X + FILES_W - 4, FILES_Y, 4, track, theme.track);
             rect(FILES_X + FILES_W - 4, FILES_Y + at, 4, thumb, theme.text2);
         }
         return;

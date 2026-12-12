@@ -21,7 +21,7 @@ void draw_scrollbar(int x, int y, int room, int content, int offset) {
     offset = SDL_clamp(offset, 0, content - room);
     int thumb = SDL_max(SCROLLBAR_MIN, room * room / content);
     int at = y + (int)((long long)(room - thumb) * offset / (content - room));
-    round_rect(x, y, SCROLLBAR_W, room, SCROLLBAR_W / 2, theme.surface2);
+    round_rect(x, y, SCROLLBAR_W, room, SCROLLBAR_W / 2, theme.track);
     round_rect(x, at, SCROLLBAR_W, thumb, SCROLLBAR_W / 2, theme.text3);
 }
 

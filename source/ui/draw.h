@@ -8,8 +8,9 @@
 typedef struct Theme {
     SDL_Color background; /* the screen */
     SDL_Color surface;    /* cards, panels, dialogs */
-    SDL_Color surface2;   /* raised one level: the focused element, tracks, key badges */
-    SDL_Color line;       /* decoration only: dividers, the dialog border */
+    SDL_Color surface2;   /* raised one level: the focused element, key badges */
+    SDL_Color line;       /* frames: the header and footer lines, the dialog border, outlines */
+    SDL_Color separator;  /* rules between rows and sections, quiet placeholders (TOK-1 §5.1) */
     SDL_Color text;       /* main text */
     SDL_Color text2;      /* secondary text */
     SDL_Color text3;      /* meta data, codes */
@@ -20,6 +21,9 @@ typedef struct Theme {
     SDL_Color update;     /* Update label */
     SDL_Color dlc;        /* DLC label */
     SDL_Color scrim;      /* under a layer */
+    SDL_Color ring_a;     /* the focus ring pulses from ring_a to ring_b (TOK-1 §5.4) */
+    SDL_Color ring_b;
+    SDL_Color track;      /* progress and scroll tracks */
 } Theme;
 
 /* The current theme (apply_theme copies it from the settings) and the OLED

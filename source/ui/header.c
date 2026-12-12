@@ -93,7 +93,7 @@ static void download_icon(int x, int middle, SDL_Color ink) {
 /* What the pill shows. Empty: nothing runs, nothing waits. */
 typedef struct {
     bool busy;
-    char name[160];
+    char name[CATALOG_TEXT];
     char state[48];
     SDL_Color ink;
     double share; /* 0..1 of the bar; < 0: no bar fill */

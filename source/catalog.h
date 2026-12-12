@@ -94,6 +94,9 @@ typedef struct {
 } CatalogIndexJob;
 
 bool catalog_can_probe_size(const GameFile *file);
+/* The ROMsHQ file rows of a page's HTML (what load_details reads from the
+ * «Download Links» section), for the unit tests (DEF-28). */
+size_t catalog_read_romshq_html(const char *html, size_t size, GameDetails *details);
 /* name gets the file name a DLArchive file-info answer carries (DEF-30), or
  * stays empty. */
 void catalog_probe_size(GameFile *file, char name[CATALOG_TEXT], atomic_bool *cancel);

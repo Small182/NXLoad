@@ -4,6 +4,7 @@
 #include "storage.h"
 #include "language.h"
 #include "json.h"
+#include "platform/log.h"
 #include <inttypes.h>
 
 #include <ctype.h>
@@ -670,6 +671,15 @@ static bool romshq_button_id(xmlNodePtr node, char id[DLARCHIVE_ID_CAPACITY]) {
 }
 
 static void romshq_file_title(xmlNodePtr node, char title[CATALOG_TEXT]) {
+    /* DEF-28: a «Mirror» in the button's own text wins over the Base,
+     * Update and DLC words («Update Mirror 2» is a mirror, not a second
+     * Update row: those words used to be tested first). */
+    char own[CATALOG_TEXT];
+    node_text(node, own);
+    if (strcasestr(own, "Mirror")) {
+        snprintf(title, CATALOG_TEXT, "%s", own);
+        return;
+    }
     for (unsigned depth = 0; node && depth < 4; ++depth, node = node->parent) {
         char label[CATALOG_TEXT];
         node_text(node, label);
@@ -693,7 +703,22 @@ static void romshq_file_title(xmlNodePtr node, char title[CATALOG_TEXT]) {
     strcpy(title, "Файл ROMsHQ");
 }
 
-static void read_romshq_files(xmlNodePtr node, GameDetails *details) {
+/* «Mirror 2» or «Mirror 3» anywhere in the label («Update Mirror 2»,
+ * «Mirror #3»): the extra copies of a file the page already lists. */
+static bool romshq_extra_mirror(const char *label) {
+    for (const char *p = strcasestr(label, "mirror"); p; p = strcasestr(p + 1, "mirror")) {
+        const char *q = p + 6;
+        while (*q == ' ' || *q == '#') ++q;
+        if ((*q == '2' || *q == '3') && !isdigit((unsigned char)q[1])) return true;
+    }
+    return false;
+}
+
+typedef struct {
+    unsigned buttons, mirrors;
+} RomshqCount;
+
+static void read_romshq_files(xmlNodePtr node, GameDetails *details, RomshqCount *count) {
     for (; node && details->count < CATALOG_FILE_COUNT; node = node->next) {
         if (is_element(node, "a") || is_element(node, "button")) {
             GameFile file = {0};
@@ -720,16 +745,43 @@ static void read_romshq_files(xmlNodePtr node, GameDetails *details) {
                     (signed_link || !strcmp(previous->url, file.url))) valid = false;
             }
             if (valid) {
+                ++count->buttons;
                 romshq_file_title(node, file.title);
                 read_file_size(node, file.size);
-                const char *label = file.title;
-                bool excluded = !strncasecmp(label, "Mirror ", 7) &&
-                    (label[7] == '2' || label[7] == '3') && !isdigit((unsigned char)label[8]);
+                bool excluded = romshq_extra_mirror(file.title);
                 if (!excluded) details->files[details->count++] = file;
+                else ++count->mirrors;
             }
         }
-        read_romshq_files(node->children, details);
+        read_romshq_files(node->children, details, count);
     }
+}
+
+/* The «Download Links» section of a ROMsHQ page, and one INFO line per page
+ * (DEF-28: the console run tells whether mirrors still double rows). */
+static void romshq_files(xmlNodePtr root, GameDetails *details) {
+    xmlNodePtr files = romshq_section(root, "Download Links", "download");
+    RomshqCount count = {0, 0};
+    if (files) read_romshq_files(files->children, details, &count);
+    unsigned kinds[3] = {0, 0, 0};
+    for (size_t i = 0; i < details->count; ++i) {
+        const char *title = details->files[i].title;
+        if (!strcmp(title, "Базова гра")) ++kinds[0];
+        else if (!strcmp(title, "Оновлення")) ++kinds[1];
+        else if (!strcmp(title, "DLC")) ++kinds[2];
+    }
+    log_info("romshq: buttons %u, rows base %u update %u dlc %u, mirrors skipped %u",
+             count.buttons, kinds[0], kinds[1], kinds[2], count.mirrors);
+}
+
+size_t catalog_read_romshq_html(const char *html, size_t size, GameDetails *details) {
+    details->count = 0;
+    htmlDocPtr doc = htmlReadMemory(html, (int)size, NULL, "UTF-8",
+                                    HTML_PARSE_NONET | HTML_PARSE_NOWARNING | HTML_PARSE_NOERROR);
+    if (!doc) return 0;
+    romshq_files(xmlDocGetRootElement(doc), details);
+    xmlFreeDoc(doc);
+    return details->count;
 }
 
 static bool romshq_base_size(xmlNodePtr node, char size[32]) {
@@ -978,8 +1030,7 @@ static void load_details(CatalogJob *job) {
     if (doc) {
         xmlNodePtr root = xmlDocGetRootElement(doc);
         if (job->source == CATALOG_ROMSHQ) {
-            xmlNodePtr files = romshq_section(root, "Download Links", "download");
-            if (files) read_romshq_files(files->children, details);
+            romshq_files(root, details);
             for (size_t i = 0; i < details->count; ++i) {
                 GameFile *file = &details->files[i];
                 if (!file->size[0] && !strcmp(file->title, "Базова гра")) {

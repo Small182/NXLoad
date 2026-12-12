@@ -97,9 +97,9 @@ static const char *const sort_chips[] = {
 
 /* A chip: a capsule with its label and, when B can take it off, a ✕ drawn
  * as two lines (the fonts have no such glyph). Returns its width. */
-static int draw_chip(int x, const char *label, bool removable) {
+static int draw_chip(int x, const char *label, bool removable, int max_w) {
     const char *shown = tr(label);
-    int text_w = width_of(app.small, shown), w = text_w + 32 + (removable ? 24 : 0);
+    int text_w = SDL_min(width_of(app.small, shown), max_w - 32 - (removable ? 24 : 0)), w = text_w + 32 + (removable ? 24 : 0);
     round_rect(x, CHIP_Y, w, CHIP_HEIGHT, CHIP_HEIGHT / 2, theme.surface);
     text(app.small, shown, x + 16, CHIP_Y + (CHIP_HEIGHT - TTF_FontHeight(app.small)) / 2, text_w + 2, theme.text);
     if (removable) {
@@ -118,13 +118,13 @@ static void draw_chips(void) {
     int x = 40;
     if (app.query[0]) {
         snprintf(label, sizeof(label), tr("Пошук: %s"), app.query);
-        x += draw_chip(x, label, true) + 12;
+        x += draw_chip(x, label, true, 360) + 12;
     }
     if (app.genre && !app.favorites_open) {
         snprintf(label, sizeof(label), tr("Жанр: %s"), tr(genre_names[app.genre]));
-        x += draw_chip(x, label, true) + 12;
+        x += draw_chip(x, label, true, 300) + 12;
     }
-    draw_chip(x, sort_chips[app.sort], false);
+    draw_chip(x, sort_chips[app.sort], false, 300);
     /* The banner took the counter's place in the header: it stands here. */
     char banner[8];
     SDL_Color ink;
@@ -162,8 +162,9 @@ void draw_library(void) {
         int x = tab_left(i), width = tab_widths[i];
         bool active = current_genre_tab() == i;
         if (active) {
-            /* Selected tab: the bar. With the focus on the tabs it also gets the ring. */
-            if (app.genre_focus) focus_box(x, TAB_Y, width, TAB_HEIGHT);
+            /* Selected tab: the bar. With the focus on the tabs, or no game to
+             * focus (an empty grid), it also gets the ring. */
+            if (app.genre_focus || !app.game_count) focus_box(x, TAB_Y, width, TAB_HEIGHT);
             rect(x, TAB_Y + TAB_HEIGHT - 3, width, 3, theme.accent);
         }
         const char *label = genre_tabs[i] == FAVORITES_TAB ? "Вибране" :

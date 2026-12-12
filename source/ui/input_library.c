@@ -41,7 +41,8 @@ static void move_in_library(u64 buttons) {
         next_genre_tab((buttons & HidNpadButton_R) != 0);
         return;
     }
-    if (app.genre_focus) {
+    /* An empty grid leaves the focus on the tab row: ← / → move it there. */
+    if (app.genre_focus || !app.game_count) {
         if (buttons & (left_buttons | right_buttons)) next_genre_tab((buttons & right_buttons) != 0);
         /* The header takes no focus: Up stays on the genre row. */
         if (buttons & (down_buttons | HidNpadButton_A)) app.genre_focus = false;

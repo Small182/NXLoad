@@ -191,9 +191,32 @@ static SDL_Texture *hint_round_texture(int diameter, SDL_Color ink) {
     return texture;
 }
 
+/* TOK-1 phase 5: while the footer row draws, a key with a NintendoExt code
+ * point is the console's own glyph (app.glyphs), centred in the same box as
+ * the drawn one, so the row lays out the same with and without the font. */
+static bool footer_glyphs;
+
+static const char *system_glyph(const char *key) {
+    static const struct { const char *key, *glyph; } map[] = {
+        {"A", "\uE0E0"}, {"B", "\uE0E1"}, {"X", "\uE0E2"}, {"Y", "\uE0E3"},
+        {"L", "\uE0E4"}, {"R", "\uE0E5"}, {"ZL", "\uE0E6"}, {"ZR", "\uE0E7"},
+        {"↑", "\uE0EB"}, {"↓", "\uE0EC"}, {"←", "\uE0ED"}, {"→", "\uE0EE"},
+        {"+", "\uE0EF"}, {"−", "\uE0F0"}, {"-", "\uE0F0"},
+    };
+    for (size_t i = 0; i < sizeof(map) / sizeof(map[0]); ++i)
+        if (!strcmp(map[i].key, key)) return map[i].glyph;
+    return NULL;
+}
+
 static void hint_single_badge(const char *key, int x, int y, int height,
                               SDL_Color ink) {
     int width = hint_single_width(key, height);
+    const char *glyph = footer_glyphs && app.glyphs ? system_glyph(key) : NULL;
+    if (glyph) {
+        centered_text(app.glyphs, glyph, x - 8, y + (height - TTF_FontHeight(app.glyphs)) / 2,
+                      width + 16, ink);
+        return;
+    }
     if (!strcmp(key, "-") || !strcmp(key, "−")) {
         // No frame around Minus; a bold line reads like a console button.
         rect(x + 2, y + height / 2 - 2, width - 4, 4, ink);
@@ -431,6 +454,7 @@ static void draw_footer_row(const char *message) {
         order[j] = i;
     }
     int right = FOOTER_RIGHT;
+    footer_glyphs = true;
     for (size_t n = 0; n < count; ++n) {
         const char *key = fields[2 * order[n]], *label = fields[2 * order[n] + 1];
         int words = width_of(font, label), badge = hint_badge_width(key, height);
@@ -440,6 +464,7 @@ static void draw_footer_row(const char *message) {
         hint_badge(key, right, glyph_y, height, theme.text2);
         right -= FOOTER_HINT_GAP;
     }
+    footer_glyphs = false;
 }
 
 void draw_help_footer(const char *message) {

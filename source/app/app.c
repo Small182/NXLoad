@@ -15,11 +15,11 @@ App app;
  * plus R5's GameFile.bytes, the game page marks and focus in place of the
  * tabs (+2416 bytes on both; GameFile is not saved), plus R5b's NXLDQ004
  * fields on DownloadRequest (+424 bytes, 26 copies in App: +11024 on both), and the «Інше джерело» focus (+24),
- * plus R6's Settings tab index (+8). */
+ * plus R6's Settings tab index (+8), plus TOK-1's footer glyph font (+8). */
 #if defined(__SWITCH__)
-_Static_assert(sizeof(App) == 82540984, "App changed size");
+_Static_assert(sizeof(App) == 82540992, "App changed size");
 _Static_assert(sizeof(DownloadRequest) == 2984, "DownloadRequest changed size");
 #elif defined(__APPLE__) && defined(__aarch64__)
-_Static_assert(sizeof(App) == 82540504, "App changed size");
+_Static_assert(sizeof(App) == 82540512, "App changed size");
 _Static_assert(sizeof(DownloadRequest) == 2984, "DownloadRequest changed size");
 #endif

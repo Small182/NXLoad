@@ -37,6 +37,7 @@
 #include "app/app.h"
 #include "ui/draw.h"
 #include "ui/hints.h"
+#include "ui/layout.h"
 #include "ui/widgets.h"
 #include "ui/header.h"
 #include "ui/layers.h"
@@ -281,6 +282,15 @@ static bool start(int argc, char **argv, Session *s) {
         dialog_body_font = app.normal;
         s->ok = app.window && app.renderer && app.small && app.normal && app.large &&
                 dialog_title_font && dialog_body_font;
+#ifdef __SWITCH__
+        /* TOK-1 §5 footer glyphs: the console's own button font. Optional:
+         * without it the footer keeps its drawn glyphs. */
+        PlFontData ext = {0};
+        Result ext_result = plGetSharedFontByType(&ext, PlSharedFontType_NintendoExt);
+        if (s->ok && R_SUCCEEDED(ext_result)) app.glyphs = font_open(&ext, FOOTER_GLYPH);
+        if (s->ok && !app.glyphs) log_error("footer glyphs: NintendoExt not loaded (0x%x), drawn glyphs instead",
+                                            (unsigned)ext_result);
+#endif
     }
     if (s->ok) {
         log_info("SDL: window, renderer and fonts ready");
@@ -481,6 +491,7 @@ static void stop(Session *s) {
     if (app.small) TTF_CloseFont(app.small);
     if (app.normal) TTF_CloseFont(app.normal);
     if (app.large) TTF_CloseFont(app.large);
+    if (app.glyphs) TTF_CloseFont(app.glyphs);
     dialog_title_font = dialog_body_font = NULL; /* app.large and app.normal */
     if (app.renderer) SDL_DestroyRenderer(app.renderer);
     if (app.window) SDL_DestroyWindow(app.window);

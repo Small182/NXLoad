@@ -144,6 +144,9 @@ typedef struct {
     TTF_Font *small;
     TTF_Font *normal;
     TTF_Font *large;
+    /* TOK-1 phase 5: the system's button glyphs (NintendoExt, 26 px) for the
+     * footer; Switch only, NULL on desktop and when loading fails. */
+    TTF_Font *glyphs;
     Screen screen, previous;
     size_t rows[MERGED_CAPACITY];
     size_t game_count, genre_count, game_index, file_index, saved_count, saved_index;

@@ -192,17 +192,18 @@ static SDL_Texture *hint_round_texture(int diameter, SDL_Color ink) {
     return texture;
 }
 
-/* TOK-1 phase 5: while the footer row draws, a key with a NintendoExt code
- * point is the console's own glyph (app.glyphs), centred in the same box as
- * the drawn one, so the row lays out the same with and without the font. */
-static bool footer_glyphs;
-
+/* R9: wherever a key is drawn (footer, strips, top bar, tabs, toasts,
+ * dialogs, the + panel), a key with a NintendoExt code point is the
+ * console's own glyph (app.glyphs), centred in the same box as the drawn
+ * one, so nothing moves with or without the font. The drawn style is the
+ * fallback when the font is not loaded (the desktop build). */
 static const char *system_glyph(const char *key) {
     static const struct { const char *key, *glyph; } map[] = {
         {"A", "\uE0E0"}, {"B", "\uE0E1"}, {"X", "\uE0E2"}, {"Y", "\uE0E3"},
         {"L", "\uE0E4"}, {"R", "\uE0E5"}, {"ZL", "\uE0E6"}, {"ZR", "\uE0E7"},
         {"↑", "\uE0EB"}, {"↓", "\uE0EC"}, {"←", "\uE0ED"}, {"→", "\uE0EE"},
         {"+", "\uE0EF"}, {"−", "\uE0F0"}, {"-", "\uE0F0"},
+        {"L3", "\uE104"},
     };
     for (size_t i = 0; i < sizeof(map) / sizeof(map[0]); ++i)
         if (!strcmp(map[i].key, key)) return map[i].glyph;
@@ -212,7 +213,7 @@ static const char *system_glyph(const char *key) {
 static void hint_single_badge(const char *key, int x, int y, int height,
                               SDL_Color ink) {
     int width = hint_single_width(key, height);
-    const char *glyph = footer_glyphs && app.glyphs ? system_glyph(key) : NULL;
+    const char *glyph = app.glyphs ? system_glyph(key) : NULL;
     if (glyph) {
         centered_text(app.glyphs, glyph, x - 8, y + (height - TTF_FontHeight(app.glyphs)) / 2,
                       width + 16, ink);
@@ -230,15 +231,19 @@ static void hint_single_badge(const char *key, int x, int y, int height,
         return;
     }
     if (!strcmp(key, "L3")) {
-        /* R6: the left stick pressed, drawn, no text: the stick's rim, its
-         * cap inside, and a down arrow on the cap. */
-        const int circle_y = y - (width - height) / 2, cap = width * 3 / 5;
-        SDL_Texture *rim = hint_round_texture(width, ink);
-        SDL_Texture *top = hint_round_texture(cap, ink);
-        if (rim) SDL_RenderCopy(app.renderer, rim, NULL, &(SDL_Rect){x, circle_y, width, width});
-        int cx = x + (width - cap) / 2, cy = circle_y + (width - cap) / 2;
-        if (top) SDL_RenderCopy(app.renderer, top, NULL, &(SDL_Rect){cx, cy, cap, cap});
-        hint_arrow(cx, cy, cap, cap, "↓", ink);
+        /* R9: the left stick pressed, like the console glyph: the stick
+         * with an "L" on its cap, and a short down arrow above it (the
+         * press). Same box as before, so nothing moves. */
+        const int circle_y = y - (width - height) / 2, stick = width * 3 / 4;
+        const int arrow = width - stick + 4;
+        const int sx = x + (width - stick) / 2, sy = circle_y + width - stick;
+        SDL_Texture *cap = hint_round_texture(stick, ink);
+        if (cap) SDL_RenderCopy(app.renderer, cap, NULL, &(SDL_Rect){sx, sy, stick, stick});
+        int min_y = 0, max_y = 0, letter_y = sy + (stick - TTF_FontHeight(app.small)) / 2;
+        if (TTF_GlyphMetrics(app.small, 'L', NULL, NULL, &min_y, &max_y, NULL) == 0)
+            letter_y = sy + stick / 2 + (min_y + max_y) / 2 - TTF_FontAscent(app.small);
+        centered_text(app.small, "L", sx, letter_y, stick, ink);
+        hint_arrow(x + (width - arrow) / 2, circle_y - 1, arrow, arrow, "↓", ink);
         return;
     }
     bool arrow = !strcmp(key, "←") || !strcmp(key, "→") ||
@@ -486,7 +491,6 @@ static void draw_footer_row(const char *message) {
                  fields[2 * order[shown]]);
     }
     int right = FOOTER_RIGHT;
-    footer_glyphs = true;
     for (size_t n = 0; n < shown; ++n) {
         const char *key = fields[2 * order[n]], *label = fields[2 * order[n] + 1];
         int w = scale < 1.0 ? (int)(words[n] * scale) : words[n];
@@ -495,7 +499,6 @@ static void draw_footer_row(const char *message) {
         hint_badge(key, right, glyph_y, height, theme.text2);
         right -= FOOTER_HINT_GAP;
     }
-    footer_glyphs = false;
 }
 
 void draw_help_footer(const char *message) {

@@ -11,9 +11,12 @@
 /* The game page as data (design README §2.4, R5): one card per source with
  * its Base / Update / DLC slots and status, and the file rows under it. A
  * pure function of what the catalog gave: no SDL, no globals, no network. A
- * file is typed only by its name (parse_file_name) or by the ROMsHQ labels
- * «Базова гра» / «Оновлення» / «DLC»; anything else is a neutral «Файл» and
- * fills no slot. Nothing is guessed. */
+ * file is typed, in this order, by a title id in its name (parse_file_name),
+ * by a title id in the name the DLArchive file-info answer gave (name_kind,
+ * DEF-30), by the ROMsHQ labels «Базова гра» / «Оновлення» / «DLC», and for
+ * DLArchive files (NSRoms, ROMsNS) by one whole word in the link text or
+ * heading: «base», «update»/«upd», «dlc» (case ignored; two different words
+ * give none). Anything else is a neutral «Файл» and fills no slot. */
 
 typedef enum {
     GAME_CARD_LOADING,      /* the page or its files are still being read */
@@ -63,6 +66,9 @@ typedef struct {
 
 /* The type of one file: its name first, then the ROMsHQ labels. Archives and
  * names that say nothing are FILE_KIND_NONE. `name` may be NULL. */
+/* DEF-30 (b): one whole word of text, case ignored: «base», «update» or
+ * «upd», «dlc»; none, or two different ones, give FILE_KIND_NONE. */
+enum file_kind game_file_kind_from_words(const char *text);
 enum file_kind game_file_kind(const GameFile *file, FileName *name);
 
 /* Cards for every source (always all three) and the rows of the sources with

@@ -4,6 +4,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
+#include <ctype.h>
 
 #include "app/units.h"
 
@@ -21,10 +23,35 @@ enum file_kind game_file_kind(const GameFile *file, FileName *name) {
     }
     if (name->kind == FILE_KIND_BASE || name->kind == FILE_KIND_UPDATE || name->kind == FILE_KIND_DLC)
         return name->kind;
+    /* DEF-30 (a): the name the DLArchive file-info answer gave. */
+    if (file->name_kind == FILE_KIND_BASE || file->name_kind == FILE_KIND_UPDATE || file->name_kind == FILE_KIND_DLC)
+        return (enum file_kind)file->name_kind;
     if (!strcmp(file->title, "Базова гра")) return FILE_KIND_BASE;
     if (!strcmp(file->title, "Оновлення")) return FILE_KIND_UPDATE;
     if (!strcmp(file->title, "DLC")) return FILE_KIND_DLC;
-    return FILE_KIND_NONE;
+    /* DEF-30 (b): the ROMsNS heading or the NSRoms link text names it. */
+    return file->source == FILE_DLARCHIVE ? game_file_kind_from_words(file->title) : FILE_KIND_NONE;
+}
+
+enum file_kind game_file_kind_from_words(const char *text) {
+    enum file_kind found = FILE_KIND_NONE;
+    while (text && *text) {
+        while (*text && !isalnum((unsigned char)*text)) ++text;
+        size_t n = 0;
+        while (isalnum((unsigned char)text[n])) ++n;
+        enum file_kind kind = FILE_KIND_NONE;
+        if (n == 4 && !strncasecmp(text, "base", 4)) kind = FILE_KIND_BASE;
+        else if ((n == 6 && !strncasecmp(text, "update", 6)) || (n == 3 && !strncasecmp(text, "upd", 3)))
+            kind = FILE_KIND_UPDATE;
+        else if (n == 3 && !strncasecmp(text, "dlc", 3)) kind = FILE_KIND_DLC;
+        /* Two different words («Base + Update») name a bundle: no type. */
+        if (kind != FILE_KIND_NONE) {
+            if (found != FILE_KIND_NONE && found != kind) return FILE_KIND_NONE;
+            found = kind;
+        }
+        text += n;
+    }
+    return found;
 }
 
 static void build_card(const GameSourceInput *in, GameCard *card) {

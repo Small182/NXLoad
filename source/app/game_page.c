@@ -8,6 +8,7 @@
 #include "catalog.h"
 #include "game_info.h"
 #include "trailers.h"
+#include "app/file_name.h"
 #include "app/transfer_state.h"
 #include "app/view.h"
 #include "ui/draw.h"
@@ -47,7 +48,13 @@ void request_game_files(void) {
 
 static void size_worker(void *unused) {
     (void)unused;
-    catalog_probe_size(&app.size_job.file, &app.size_job.cancel);
+    char name[CATALOG_TEXT];
+    catalog_probe_size(&app.size_job.file, name, &app.size_job.cancel);
+    /* DEF-30: a title id in the file-info name types the file. */
+    FileName parsed;
+    parse_file_name(name, &parsed);
+    if (parsed.kind == FILE_KIND_BASE || parsed.kind == FILE_KIND_UPDATE || parsed.kind == FILE_KIND_DLC)
+        app.size_job.file.name_kind = (unsigned char)parsed.kind;
 }
 
 static bool same_file(const GameFile *a, const GameFile *b) {
@@ -68,6 +75,7 @@ void pump_file_sizes(void) {
                     if (!same_file(file, &app.size_job.file)) continue;
                     if (app.size_job.file.size[0]) strcpy(file->size, app.size_job.file.size);
                     file->bytes = app.size_job.file.bytes;
+                    if (app.size_job.file.name_kind) file->name_kind = app.size_job.file.name_kind;
                     file->size_checked = true;
                 }
             }

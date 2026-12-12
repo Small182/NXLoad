@@ -47,6 +47,8 @@ typedef struct {
     char size[32];
     uint64_t bytes; /* the probed size, 0 = unknown (R5: totals use known sizes only) */
     bool size_checked;
+    unsigned char name_kind; /* DEF-30: the type the DLArchive file-info name gives
+                              * (app/file_name.h enum file_kind), 0 = none */
 } GameFile;
 
 typedef struct {
@@ -92,7 +94,12 @@ typedef struct {
 } CatalogIndexJob;
 
 bool catalog_can_probe_size(const GameFile *file);
-void catalog_probe_size(GameFile *file, atomic_bool *cancel);
+/* name gets the file name a DLArchive file-info answer carries (DEF-30), or
+ * stays empty. */
+void catalog_probe_size(GameFile *file, char name[CATALOG_TEXT], atomic_bool *cancel);
+/* The file name in a DLArchive file-info answer ({"ok":true,"file":{"name":…}}),
+ * for the type a title id in it gives. Pure; false when there is none. */
+bool catalog_file_info_name(const char *body, size_t size, char *name, size_t capacity);
 void catalog_request(CatalogJob *job);
 bool romsns_is_homebrew_port(const Game *game);
 bool catalog_read_romshq_media(const char *page, atomic_bool *cancel,

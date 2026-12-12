@@ -1050,7 +1050,28 @@ bool catalog_can_probe_size(const GameFile *file) {
     return (!file->size[0] || !strncmp(file->size, "≈ ", sizeof("≈ ") - 1)) && size_probe_url(file);
 }
 
-static uint64_t dlarchive_size(CURL *curl, const GameFile *file, atomic_bool *cancel) {
+bool catalog_file_info_name(const char *body, size_t size, char *name, size_t capacity) {
+    if (!capacity) return false;
+    *name = 0;
+    Json answer = {whitespace(body, body + size), body + size};
+    Json file = field(answer, "file");
+    /* The key is not confirmed on a real answer (no sample): the usual three. */
+    for (unsigned k = 0; k < 3; ++k) {
+        Json value = field(file, k == 0 ? "name" : k == 1 ? "filename" : "file_name");
+        if (!value.begin || value.end - value.begin < 2 || *value.begin != '"') continue;
+        char raw[CATALOG_TEXT * 2];
+        size_t n = (size_t)(value.end - value.begin);
+        if (n >= sizeof(raw)) continue;
+        memcpy(raw, value.begin, n);
+        raw[n] = 0;
+        const char *p = raw;
+        if (read_json_string(&p, name, capacity) && *name) return true;
+        *name = 0;
+    }
+    return false;
+}
+
+static uint64_t dlarchive_size(CURL *curl, const GameFile *file, char name[CATALOG_TEXT], atomic_bool *cancel) {
     char url[CATALOG_URL];
     snprintf(url, sizeof(url), "https://uptobox.dlarchive.my.id/files_api.php?action=file-info&id=%s", file->id);
     struct curl_slist *headers = curl_slist_append(NULL, "Origin: https://drive.dlarchive.my.id");
@@ -1066,6 +1087,7 @@ static uint64_t dlarchive_size(CURL *curl, const GameFile *file, atomic_bool *ca
     Json body = {whitespace(start, start + data.size), start + data.size};
     Json value = field(field(body, "file"), "size");
     uint64_t size = 0;
+    if (literal(field(body, "ok"), "true")) catalog_file_info_name(start, data.size, name, CATALOG_TEXT);
     if (literal(field(body, "ok"), "true") && value.begin) {
         const char *digits = value.begin;
         const char *end = value.end;
@@ -1166,12 +1188,13 @@ static void datanodes_size(CURL *curl, const char *file, atomic_bool *cancel, ch
     }
 }
 
-void catalog_probe_size(GameFile *file, atomic_bool *cancel) {
+void catalog_probe_size(GameFile *file, char name[CATALOG_TEXT], atomic_bool *cancel) {
+    *name = 0;
     if (!catalog_can_probe_size(file) || atomic_load(cancel)) return;
     CURL *curl = curl_easy_init();
     if (!curl) return;
     const char *url = size_probe_url(file);
-    uint64_t size = file->source == FILE_DLARCHIVE ? dlarchive_size(curl, file, cancel) :
+    uint64_t size = file->source == FILE_DLARCHIVE ? dlarchive_size(curl, file, name, cancel) :
                     head_size(curl, url, cancel);
     if (!size && url && !strncmp(url, DATANODES, sizeof(DATANODES) - 1))
         datanodes_size(curl, url, cancel, file->size);

@@ -175,9 +175,12 @@ static bool write_queue(void) {
     return ok;
 }
 
-static bool load_download_queue_path(const char *path) {
+/* *opened: the file was there (its own fopen worked), so a false return is a
+ * file that could not be read, not a missing one. No extra filesystem call. */
+static bool load_download_queue_path(const char *path, bool *opened) {
     FILE *file = fopen(path, "rb");
     if (!file) return false;
+    if (opened) *opened = true;
     DownloadQueueHeader header = {0};
     DownloadRequest *items = calloc(DOWNLOAD_QUEUE_LIMIT + 1, sizeof(*items));
     void *older = NULL;
@@ -223,10 +226,11 @@ static bool load_download_queue_path(const char *path) {
 }
 
 void load_download_queue(void) {
-    bool loaded = load_download_queue_path(DOWNLOAD_QUEUE_PATH) ||
-                  load_download_queue_path(DOWNLOAD_QUEUE_BACKUP);
+    bool opened = false;
+    bool loaded = load_download_queue_path(DOWNLOAD_QUEUE_PATH, &opened) ||
+                  load_download_queue_path(DOWNLOAD_QUEUE_BACKUP, NULL);
     if (loaded) log_info("queue: loaded %zu items, the first paused", app.queue_count + 1);
-    else if (!access(DOWNLOAD_QUEUE_PATH, F_OK)) log_error("queue: saved queue not readable");
+    else if (opened) log_error("queue: saved queue not readable");
 }
 
 static bool base_before(const DownloadRequest *base, const DownloadRequest *other) {

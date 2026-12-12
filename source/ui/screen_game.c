@@ -31,8 +31,8 @@
 
 enum {
     STRIP_Y = CONTENT_TOP, CARD_Y = 211, CARD_W = 384, CARD_H = 146,
-    FILES_X = 40, FILES_Y = 367, FILES_W = 808, ROW_H = 64, ROW_STEP = 68, ROWS_SHOWN = 4,
-    SET_X = 872, SET_W = 368, ZONE_H = 268,
+    FILES_X = 40, FILES_Y = 367, FILES_W = 792, ROW_H = 64, ROW_STEP = 68, ROWS_SHOWN = 4,
+    SET_X = 856, SET_W = 384, ZONE_H = 268, FILES_PAD = LAYOUT_INSET_PANEL_FILES, SET_PAD = LAYOUT_INSET_PANEL_SET,
 };
 static const int card_x[CATALOG_SOURCE_COUNT] = {40, 448, 856};
 
@@ -89,7 +89,7 @@ static size_t game_media_count(void) {
 
 static void draw_strip(void) {
     rect(40, STRIP_Y, 104, 104, theme.surface);
-    layout_box("tile", 40, STRIP_Y, 104, 104);
+    layout_box("tile@l", 40, STRIP_Y, 104, 104);
     fit_cover(cover_peek(&app.active_game, app.active_metadata), 40, STRIP_Y, 104, 104);
     bool favorite = favorite_index(app.favorite_key) < app.favorites_count;
     int title_x = 164;
@@ -285,7 +285,7 @@ static void row_name(const GameFile *file, enum file_kind kind, const FileName *
 static void draw_file_row(const GameRow *r, const GameCard *card, int y, bool focused) {
     const GameDetails *details = &app.details[r->source];
     rect(FILES_X, y, FILES_W, ROW_H, theme.surface);
-    layout_box("row", FILES_X, y, FILES_W, ROW_H);
+    layout_box("row/files", FILES_X, y, FILES_W, ROW_H);
     if (focused) focus_ring(FILES_X, y, FILES_W, ROW_H, CORNER);
     char name[CATALOG_TEXT + 32], detail[96], size[40];
     bool marked;
@@ -363,32 +363,32 @@ static void draw_files(const GameCard *cards, const GameRow *rows, size_t count)
         return;
     }
     rect(FILES_X, FILES_Y, FILES_W, ZONE_H, theme.surface);
-    layout_box("panel", FILES_X, FILES_Y, FILES_W, ZONE_H);
+    layout_box("panel/files", FILES_X, FILES_Y, FILES_W, ZONE_H);
     char line[160];
     switch (card->state) {
     case GAME_CARD_ERROR:
         snprintf(line, sizeof(line), tr("Не вдалося отримати сторінку %s"), source_name(source));
-        text(app.normal, line, FILES_X + 24, FILES_Y + 24, FILES_W - 48, theme.text);
-        end_text(app.small, app.file_errors[source], FILES_X + 24, FILES_Y + 62, FILES_W - 48, theme.text2);
-        rect(FILES_X + 24, FILES_Y + 110, 220, 52, theme.surface2);
-        layout_box("button", FILES_X + 24, FILES_Y + 110, 220, 52);
-        focus_ring(FILES_X + 24, FILES_Y + 110, 220, 52, CORNER);
+        text(app.normal, line, FILES_X + FILES_PAD, FILES_Y + 24, FILES_W - 2 * FILES_PAD, theme.text);
+        end_text(app.small, app.file_errors[source], FILES_X + FILES_PAD, FILES_Y + 62, FILES_W - 2 * FILES_PAD, theme.text2);
+        rect(FILES_X + FILES_PAD, FILES_Y + 110, 220, 52, theme.surface2);
+        layout_box("button@l", FILES_X + FILES_PAD, FILES_Y + 110, 220, 52);
+        focus_ring(FILES_X + FILES_PAD, FILES_Y + 110, 220, 52, CORNER);
         draw_control_hints(app.normal, "A  Повторити", FILES_X + 44, FILES_Y + 121, 190, theme.text, false);
         break;
     case GAME_CARD_LOADING:
-        text(app.normal, "Перевіряю файли…", FILES_X + 24, FILES_Y + 24, FILES_W - 48, theme.text2);
+        text(app.normal, "Перевіряю файли…", FILES_X + FILES_PAD, FILES_Y + 24, FILES_W - 2 * FILES_PAD, theme.text2);
         break;
     case GAME_CARD_DISABLED:
-        text(app.normal, "Каталог вимкнено в налаштуваннях", FILES_X + 24, FILES_Y + 24, FILES_W - 48, theme.text2);
-        draw_control_hints(app.small, "+  Опції → Налаштування", FILES_X + 24, FILES_Y + 64, FILES_W - 48,
+        text(app.normal, "Каталог вимкнено в налаштуваннях", FILES_X + FILES_PAD, FILES_Y + 24, FILES_W - 2 * FILES_PAD, theme.text2);
+        draw_control_hints(app.small, "+  Опції → Налаштування", FILES_X + FILES_PAD, FILES_Y + 64, FILES_W - 2 * FILES_PAD,
                            theme.text2, false);
         break;
     case GAME_CARD_NOT_IN_CATALOG:
         snprintf(line, sizeof(line), tr("Цієї гри в %s немає"), source_name(source));
-        text(app.normal, line, FILES_X + 24, FILES_Y + 24, FILES_W - 48, theme.text2);
+        text(app.normal, line, FILES_X + FILES_PAD, FILES_Y + 24, FILES_W - 2 * FILES_PAD, theme.text2);
         break;
     default:
-        text(app.normal, "Файлів немає", FILES_X + 24, FILES_Y + 24, FILES_W - 48, theme.text2);
+        text(app.normal, "Файлів немає", FILES_X + FILES_PAD, FILES_Y + 24, FILES_W - 2 * FILES_PAD, theme.text2);
         break;
     }
 }
@@ -396,7 +396,7 @@ static void draw_files(const GameCard *cards, const GameRow *rows, size_t count)
 /* «Твій набір»: every marked file, from any source, with the space it needs. */
 static void draw_set(const GameRow *rows, size_t count) {
     rect(SET_X, FILES_Y, SET_W, ZONE_H, theme.surface);
-    layout_box("panel", SET_X, FILES_Y, SET_W, ZONE_H);
+    layout_box("panel/set", SET_X, FILES_Y, SET_W, ZONE_H);
     size_t marked = 0;
     uint64_t bytes = 0;
     bool partial = false;
@@ -409,16 +409,16 @@ static void draw_set(const GameRow *rows, size_t count) {
     }
     char header[96], total[40];
     if (!marked) {
-        text(app.normal, "Твій набір", SET_X + 20, FILES_Y + 14, SET_W - 40, theme.text);
-        int y = draw_paragraph("Познач файли кнопкою X, щоб додати кілька разом", SET_X + 20, FILES_Y + 56,
-                               SET_W - 40, theme.text2);
-        draw_control_hints(app.small, "ZR + X  Позначити все", SET_X + 20, y + 16, SET_W - 40,
+        text(app.normal, "Твій набір", SET_X + SET_PAD, FILES_Y + 14, SET_W - 2 * SET_PAD, theme.text);
+        int y = draw_paragraph("Познач файли кнопкою X, щоб додати кілька разом", SET_X + SET_PAD, FILES_Y + 56,
+                               SET_W - 2 * SET_PAD, theme.text2);
+        draw_control_hints(app.small, "ZR + X  Позначити все", SET_X + SET_PAD, y + 16, SET_W - 2 * SET_PAD,
                            theme.text2, false);
         return;
     }
     size_text(total, sizeof(total), bytes, partial);
     snprintf(header, sizeof(header), tr("Твій набір · %zu · %s"), marked, total);
-    end_text(app.normal, header, SET_X + 20, FILES_Y + 14, SET_W - 40, theme.text);
+    end_text(app.normal, header, SET_X + SET_PAD, FILES_Y + 14, SET_W - 2 * SET_PAD, theme.text);
     int y = FILES_Y + 56;
     size_t drawn = 0, limit = 3;
     for (size_t i = 0; i < count && drawn < marked; ++i) {
@@ -426,7 +426,7 @@ static void draw_set(const GameRow *rows, size_t count) {
         if (drawn == limit) {
             char more[48];
             snprintf(more, sizeof(more), tr("і ще %zu"), marked - limit);
-            text(app.small, more, SET_X + 20, y, SET_W - 40, theme.text2);
+            text(app.small, more, SET_X + SET_PAD, y, SET_W - 2 * SET_PAD, theme.text2);
             break;
         }
         const GameFile *file = &app.details[rows[i].source].files[rows[i].file];
@@ -434,7 +434,7 @@ static void draw_set(const GameRow *rows, size_t count) {
         enum file_kind kind = game_file_kind(file, &parsed);
         char name[CATALOG_TEXT + 32];
         row_name(file, kind, &parsed, name, sizeof(name));
-        kind_box(SET_X + 20, y + 2, kind, true, theme.surface);
+        kind_box(SET_X + SET_PAD, y + 2, kind, true, theme.surface);
         end_text(app.small, name, SET_X + 104, y, SET_W - 124, theme.text);
         text(app.small, source_name(rows[i].source), SET_X + 104, y + 20, SET_W - 124, theme.text3);
         y += 44;
@@ -447,13 +447,13 @@ static void draw_set(const GameRow *rows, size_t count) {
     if (app.sd_known && bytes > app.sd_free) {
         size_text(need, sizeof(need), bytes - app.sd_free, partial);
         snprintf(line, sizeof(line), tr("Бракує %s · вільно %s"), need, free_text);
-        end_text(app.small, line, SET_X + 20, FILES_Y + ZONE_H - 34, SET_W - 40, theme.error);
+        end_text(app.small, line, SET_X + SET_PAD, FILES_Y + ZONE_H - 34, SET_W - 2 * SET_PAD, theme.error);
     } else {
         snprintf(line, sizeof(line), tr("Потрібно місця: %s"), total);
-        end_text(app.small, line, SET_X + 20, FILES_Y + ZONE_H - 56, SET_W - 40, theme.text2);
+        end_text(app.small, line, SET_X + SET_PAD, FILES_Y + ZONE_H - 56, SET_W - 2 * SET_PAD, theme.text2);
         if (!app.sd_known) return;
         snprintf(line, sizeof(line), tr("Вільно: %s"), free_text);
-        end_text(app.small, line, SET_X + 20, FILES_Y + ZONE_H - 32, SET_W - 40, theme.text2);
+        end_text(app.small, line, SET_X + SET_PAD, FILES_Y + ZONE_H - 32, SET_W - 2 * SET_PAD, theme.text2);
     }
 }
 
@@ -481,40 +481,41 @@ static void draw_page_footer(const GameCard *cards) {
 /* The L3 layer «Опис і медіа»: the description and a strip of frames and trailers. */
 static void draw_layer(void) {
     scrim();
-    const int x = 80, y = CONTENT_TOP, w = 1120, h = CONTENT_BOTTOM - CONTENT_TOP;
+    /* GRID-1: the work area, 40..1240, the content zone. */
+    const int x = LAYOUT_LEFT, y = CONTENT_TOP, w = LAYOUT_WIDTH, h = CONTENT_BOTTOM - CONTENT_TOP;
     round_rect(x, y, w, h, CORNER, theme.surface);
     layout_box("dialog", x, y, w, h);
-    text(app.large, "Опис і медіа", x + 32, y + 18, w - 64, theme.text);
+    text(app.large, "Опис і медіа", x + LAYOUT_INSET_DIALOG, y + 18, w - 2 * LAYOUT_INSET_DIALOG, theme.text);
     if (app.description) {
         int width, height;
         if (!SDL_QueryTexture(app.description, NULL, NULL, &width, &height)) {
             int visible = SDL_min(height - app.description_scroll, 244);
             SDL_Rect src = {0, app.description_scroll, width, visible};
-            SDL_Rect dst = {x + 32, y + 80, width, visible};
+            SDL_Rect dst = {x + LAYOUT_INSET_DIALOG, y + 80, width, visible};
             SDL_RenderCopy(app.renderer, app.description, &src, &dst);
         }
     } else {
         bool loading = (use_romsns_page_media() || (app.romshq_catalog_match && !app.metadata.description[0])) &&
                        (app.gallery_busy || !app.gallery_requested);
-        text(app.normal, loading ? "Завантаження опису…" : "Опис недоступний", x + 32, y + 80, w - 64, theme.text2);
+        text(app.normal, loading ? "Завантаження опису…" : "Опис недоступний", x + LAYOUT_INSET_DIALOG, y + 80, w - 2 * LAYOUT_INSET_DIALOG, theme.text2);
     }
     const char *about = app.port_description[0] && use_romsns_page_media() ? "Опис · ROMsNS" :
                         app.port_description[0] && app.romshq_catalog_match && !app.metadata.description[0] ? "Опис · ROMsHQ" :
                         app.metadata.original[0] ? (app.show_original ? "Англійський оригінал" : "Український опис") : "";
-    text(app.small, about, x + 820, y + 84, 268, theme.text2);
+    text(app.small, about, x + w - LAYOUT_INSET_DIALOG - 268, y + 84, 268, theme.text2);
     size_t media = game_media_count();
     const int tile_w = 240, tile_h = 135, gap = 16, strip_y = y + 340;
     if (!media) {
         const char *status = app.gallery_busy || !app.gallery_requested ? "Пошук скриншотів…" :
                              app.gallery.issue[0] ? app.gallery.issue : "Скриншоти недоступні";
-        text(app.normal, status, x + 32, strip_y + 50, w - 64, theme.text2);
+        text(app.normal, status, x + LAYOUT_INSET_DIALOG, strip_y + 50, w - 2 * LAYOUT_INSET_DIALOG, theme.text2);
     } else {
         size_t first = app.game_layer_index >= 4 ? app.game_layer_index - 3 : 0;
         for (size_t k = 0; k < 4 && first + k < media; ++k) {
             size_t i = first + k;
-            int tx = x + 32 + (int)k * (tile_w + gap);
+            int tx = x + LAYOUT_INSET_DIALOG + (int)k * (tile_w + gap);
             rect(tx, strip_y, tile_w, tile_h, theme.surface2);
-            layout_box("tile", tx, strip_y, tile_w, tile_h);
+            layout_box("tile@f", tx, strip_y, tile_w, tile_h);
             if (i < app.gallery.count) {
                 const CachedCover *shot = cover_peek_url(app.gallery.screenshots[i]);
                 if (shot && shot->texture) fill_cover(shot->texture, tx, strip_y, tile_w, tile_h);

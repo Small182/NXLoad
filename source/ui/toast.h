@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include "ui/layout.h"
 
 /* Short messages at the bottom right, above the footer (design §2.11): a
  * stack of at most TOAST_STACK, the newest at the bottom; a new one drops
@@ -15,7 +16,8 @@
 enum toast_kind { TOAST_SUCCESS, TOAST_ERROR, TOAST_INFO };
 #define TOAST_STACK 3
 /* The right edge of the stack, and beside the open panel «+». */
-#define TOAST_RIGHT 1244
+#define TOAST_RIGHT LAYOUT_RIGHT
+/* GRID-1: the panel's left edge (896) less the gutter. */
 #define TOAST_RIGHT_PANEL 872
 
 void toast_show(enum toast_kind kind, const char *text, const char *key, const char *action);

@@ -41,6 +41,25 @@
 #define LIST_ROW_H 70
 #define LIST_ROW_PITCH 72
 
+/* GRID-1: row heights per role. A recorded row names its role
+ * ("row/list", …); tools/gate/grid.py reads these defines, one source. */
+#define LAYOUT_ROW_H_LIST LIST_ROW_H
+#define LAYOUT_ROW_H_SETTINGS 64
+#define LAYOUT_ROW_H_FILES 64
+#define LAYOUT_ROW_H_DIALOG 56
+#define LAYOUT_ROW_H_PANEL 56
+
+/* GRID-1: a container's inset, the same on its left and right. A box inside
+ * a dialog, panel or card lines up with the container's inner edges, not
+ * with the screen columns. LAYOUT_INSET_<KIND>_<ROLE> wins over
+ * LAYOUT_INSET_<KIND>. */
+#define LAYOUT_INSET_DIALOG 32
+#define LAYOUT_INSET_DIALOG_UPDATE 40
+#define LAYOUT_INSET_CARD 28
+#define LAYOUT_INSET_PANEL_FILES 24
+#define LAYOUT_INSET_PANEL_SET 20
+#define LAYOUT_INSET_PANEL_SETTINGS 26
+
 /* Corners of rows, cards, tiles, panels and dialogs; pills and round
  * glyphs keep their own shape. */
 #define CORNER 5

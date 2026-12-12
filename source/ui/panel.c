@@ -353,7 +353,7 @@ void draw_panel(void) {
         }
         if (i == focus) {
             round_rect(x - 8, y + 4, width + 16, ROW - 8, CORNER, theme.surface2);
-            layout_box("row", x - 8, y + 4, width + 16, ROW - 8);
+            layout_box("row/panel", x - 8, y + 4, width + 16, ROW - 8);
             focus_ring(x - 8, y + 4, width + 16, ROW - 8, CORNER);
         }
         const char *key = glyph(list[i]);

@@ -20,17 +20,17 @@
  * title «Налаштування» and the version are in the header (ui/header.c). */
 #define TABS_Y 104
 #define LIST_X 40
-#define LIST_W 720
+#define LIST_W 690
 #define LIST_Y 156
 #define ROW_H 64
 #define ROW_PITCH 80
 /* The footer (hints.c) starts at y 662. */
 #define FOOTER_TOP CONTENT_BOTTOM
 #define BUTTON_H 56
-#define PANEL_X 784
-#define PANEL_W 456
+#define PANEL_X 754
+#define PANEL_W 486
 #define PANEL_H 440
-#define PANEL_PAD 26
+#define PANEL_PAD LAYOUT_INSET_PANEL_SETTINGS
 
 static const char *const on = "Увімкнено", *const off = "Вимкнено";
 
@@ -236,9 +236,11 @@ static const char *update_state(char *out, size_t size, bool *alert) {
 static void draw_tabs(void) {
     static const char *const names[SETTINGS_TABS] = {"Завантаження", "Каталоги", "Вигляд", "Про NXLoad"};
     int x = LIST_X + draw_hint_glyph("L", LIST_X + hint_glyph_width("L"), TABS_Y, theme.text2) + 14;
+    layout_box("glyph@f", LIST_X, TABS_Y, hint_glyph_width("L"), 30);
     for (size_t i = 0; i < SETTINGS_TABS; ++i) {
         bool current = i == app.settings_tab;
         int w = width_of(app.normal, tr(names[i]));
+        layout_box("tab@f", x, TABS_Y, w, 39);
         text(app.normal, names[i], x, TABS_Y + 1, w + 4, current ? theme.text : theme.text2);
         if (current) rect(x, TABS_Y + 36, w, 3, theme.accent);
         x += w + 24;
@@ -249,7 +251,7 @@ static void draw_tabs(void) {
 static void draw_switch_row(SettingRow row, int y, bool focused) {
     SDL_Color fill = focused ? theme.surface2 : theme.surface;
     round_rect(LIST_X, y, LIST_W, ROW_H, CORNER, fill);
-    layout_box("row", LIST_X, y, LIST_W, ROW_H);
+    layout_box("row/settings", LIST_X, y, LIST_W, ROW_H);
     if (focused) focus_ring(LIST_X, y, LIST_W, ROW_H, CORNER);
     char line[CATALOG_TEXT + 128];
     bool alert = false, second = row_line(row, line, sizeof(line), &alert);
@@ -285,7 +287,7 @@ static void draw_button_row(SettingRow row, int y, bool focused) {
     w = SDL_min(w, LIST_W);
     int h = state ? ROW_H : BUTTON_H;
     round_rect(LIST_X, y, w, h, CORNER, focused ? theme.surface2 : theme.surface);
-    layout_box(state ? "row" : "button", LIST_X, y, w, h);
+    layout_box(state ? "row/settings@l" : "button@l", LIST_X, y, w, h);
     if (focused) focus_ring(LIST_X, y, w, h, CORNER);
     if (state) {
         text(app.normal, label, LIST_X + 24, y + 6, w - 48, theme.text);
@@ -297,7 +299,7 @@ static void draw_button_row(SettingRow row, int y, bool focused) {
 
 static void draw_panel(SettingRow row) {
     round_rect(PANEL_X, LIST_Y, PANEL_W, PANEL_H, CORNER, theme.surface);
-    layout_box("panel", PANEL_X, LIST_Y, PANEL_W, PANEL_H);
+    layout_box("panel/settings", PANEL_X, LIST_Y, PANEL_W, PANEL_H);
     int x = PANEL_X + PANEL_PAD, width = PANEL_W - 2 * PANEL_PAD;
     text(app.normal, row_label(row), x, LIST_Y + 24, width, theme.text);
     const char *first, *second;
@@ -322,7 +324,7 @@ void draw_settings(void) {
     if (app.settings_tab == SETTINGS_TAB_ABOUT) {
         /* The version line: not focusable. */
         round_rect(LIST_X, y, LIST_W, ROW_H, CORNER, theme.surface);
-        layout_box("row", LIST_X, y, LIST_W, ROW_H);
+        layout_box("row/settings", LIST_X, y, LIST_W, ROW_H);
         text(app.normal, "Версія", LIST_X + 20, y + (ROW_H - TTF_FontHeight(app.normal)) / 2, 300, theme.text);
         right_text(app.normal, NXLOAD_VERSION, LIST_X + LIST_W - 320, y + (ROW_H - TTF_FontHeight(app.normal)) / 2,
                    300, theme.text2);

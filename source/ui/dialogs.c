@@ -16,26 +16,32 @@
 #include "ui/draw.h"
 #include "ui/hints.h"
 #include "ui/input_game.h"
+#include "ui/layout.h"
+
+/* GRID-1: columns 1-10 (142..1138), the text and the B box at the inset. */
+#define UPDATE_X 142
+#define UPDATE_W 996
+#define UPDATE_TEXT_X (UPDATE_X + LAYOUT_INSET_DIALOG_UPDATE)
 
 static void draw_update_details(const char *version) {
     /* A layer: the ring of the settings row below goes with the scrim. */
     scrim();
-    rect(140, 106, 1000, 508, theme.surface);
-    layout_box("dialog", 140, 106, 1000, 508);
-    text(app.large, "Деталі оновлення", 176, 126, UPDATE_NOTES_WIDTH, theme.text);
-    text(app.small, version, 176, 178, UPDATE_NOTES_WIDTH, theme.text2);
+    rect(UPDATE_X, 106, UPDATE_W, 508, theme.surface);
+    layout_box("dialog/update", UPDATE_X, 106, UPDATE_W, 508);
+    text(app.large, "Деталі оновлення", UPDATE_TEXT_X, 126, UPDATE_NOTES_WIDTH, theme.text);
+    text(app.small, version, UPDATE_TEXT_X, 178, UPDATE_NOTES_WIDTH, theme.text2);
     if (!app.update_line_count)
-        text(app.normal, "Опис оновлення недоступний", 176, UPDATE_NOTES_Y, UPDATE_NOTES_WIDTH, theme.text2);
+        text(app.normal, "Опис оновлення недоступний", UPDATE_TEXT_X, UPDATE_NOTES_Y, UPDATE_NOTES_WIDTH, theme.text2);
     for (int row = 0; row < UPDATE_NOTES_ROWS && app.update_details_scroll + row < app.update_line_count; ++row) {
         int i = app.update_details_scroll + row;
         char line[256];
         size_t length = app.update_lines[i].length;
         memcpy(line, app.update_check.details + app.update_lines[i].offset, length);
         line[length] = 0;
-        text(app.small, line, 176, UPDATE_NOTES_Y + row * UPDATE_NOTES_LINE, UPDATE_NOTES_WIDTH, theme.text);
+        text(app.small, line, UPDATE_TEXT_X, UPDATE_NOTES_Y + row * UPDATE_NOTES_LINE, UPDATE_NOTES_WIDTH, theme.text);
     }
     if (app.update_line_count > UPDATE_NOTES_ROWS) {
-        draw_control_hints(app.small, "↑ / ↓  Прокрутити", 176, 576, 480, theme.text2, false);
+        draw_control_hints(app.small, "↑ / ↓  Прокрутити", UPDATE_TEXT_X, 576, 480, theme.text2, false);
         int height = UPDATE_NOTES_LINE * UPDATE_NOTES_ROWS;
         int thumb = SDL_max(16, height * UPDATE_NOTES_ROWS / app.update_line_count);
         int top = (height - thumb) * app.update_details_scroll / (app.update_line_count - UPDATE_NOTES_ROWS);
@@ -43,8 +49,8 @@ static void draw_update_details(const char *version) {
         layout_box("scrollbar", 1107, UPDATE_NOTES_Y, 3, height);
         rect(1107, UPDATE_NOTES_Y + top, 3, thumb, theme.accent);
     }
-    rect(820, 567, 278, 38, theme.surface2);
-    layout_box("button", 820, 567, 278, 38);
+    rect(UPDATE_X + UPDATE_W - LAYOUT_INSET_DIALOG_UPDATE - 278, 567, 278, 38, theme.surface2);
+    layout_box("button@r", UPDATE_X + UPDATE_W - LAYOUT_INSET_DIALOG_UPDATE - 278, 567, 278, 38);
     draw_control_hints(app.small, "B  Назад", 832, 576, 250, theme.text, true);
 }
 

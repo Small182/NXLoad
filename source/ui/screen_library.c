@@ -17,6 +17,7 @@
 #include "ui/draw.h"
 #include "ui/header.h"
 #include "ui/hints.h"
+#include "ui/layout.h"
 #include "ui/panel.h"
 #include "ui/parts.h"
 #include "ui/widgets.h"
@@ -101,7 +102,7 @@ static int draw_chip(int x, const char *label, bool removable, int max_w) {
     const char *shown = tr(label);
     int text_w = SDL_min(width_of(app.small, shown), max_w - 32 - (removable ? 24 : 0)), w = text_w + 32 + (removable ? 24 : 0);
     round_rect(x, CHIP_Y, w, CHIP_HEIGHT, CHIP_HEIGHT / 2, theme.surface);
-    layout_box("chip", x, CHIP_Y, w, CHIP_HEIGHT);
+    layout_box("chip@f", x, CHIP_Y, w, CHIP_HEIGHT);
     text(app.small, shown, x + 16, CHIP_Y + (CHIP_HEIGHT - TTF_FontHeight(app.small)) / 2, text_w + 2, theme.text);
     if (removable) {
         int cx = x + 16 + text_w + 14, cy = CHIP_Y + CHIP_HEIGHT / 2;
@@ -159,8 +160,10 @@ static void draw_empty(void) {
 
 void draw_library(void) {
     draw_hint_glyph("L", 40 + hint_glyph_width("L"), TAB_Y + 5, theme.text2);
+    layout_box("glyph@f", 40, TAB_Y + 5, hint_glyph_width("L"), 30);
     for (size_t i = 0; i < TAB_COUNT; ++i) {
         int x = tab_left(i), width = tab_widths[i];
+        layout_box("tab@f", x, TAB_Y, width, TAB_HEIGHT);
         bool active = current_genre_tab() == i;
         if (active) {
             /* Selected tab: the bar. With the focus on the tabs, or no game to
@@ -218,16 +221,18 @@ void draw_library(void) {
 }
 
 void draw_filters(void) {
-    rect(226, 165, 828, 360, theme.surface);
-    layout_box("dialog", 226, 165, 828, 360);
-    rect(226, 165, 828, 3, theme.accent);
-    text(app.large, "Сортування та жанри", 253, 190, 780, theme.text);
+    /* GRID-1: the M7 dialogs' columns, 244..1036, and their inset. */
+    enum { FX = 244, FW = 792, FPAD = LAYOUT_INSET_DIALOG };
+    rect(FX, 165, FW, 360, theme.surface);
+    layout_box("dialog", FX, 165, FW, 360);
+    rect(FX, 165, FW, 3, theme.accent);
+    text(app.large, "Сортування та жанри", FX + FPAD, 190, FW - 2 * FPAD, theme.text);
     char line[192];
     snprintf(line, sizeof(line), tr("Порядок     ‹  %s  ›"), tr(sort_names[app.draft_sort]));
-    row(0, app.filter_row, 253, 270, 774, line);
+    row(0, app.filter_row, FX + FPAD, 270, FW - 2 * FPAD, line);
     snprintf(line, sizeof(line), tr("Жанр        ‹  %s  ›"), tr(genre_names[app.draft_genre]));
-    row(1, app.filter_row, 253, 327, 774, line);
-    draw_control_hints(app.small, "← / →  Змінити", 263, 417, 747, theme.text2, false);
-    draw_control_hints(app.small, "A  Застосувати", 263, 458, 386, theme.text, false);
-    draw_control_hints(app.small, "B  Назад", 675, 458, 352, theme.text2, false);
+    row(1, app.filter_row, FX + FPAD, 327, FW - 2 * FPAD, line);
+    draw_control_hints(app.small, "← / →  Змінити", FX + FPAD + 10, 417, FW - 2 * FPAD - 20, theme.text2, false);
+    draw_control_hints(app.small, "A  Застосувати", FX + FPAD + 10, 458, 386, theme.text, false);
+    draw_control_hints(app.small, "B  Назад", FX + FW - FPAD - 10 - 316, 458, 316, theme.text2, false);
 }

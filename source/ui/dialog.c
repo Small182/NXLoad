@@ -92,7 +92,7 @@ void round_rect(int x, int y, int w, int h, int radius, SDL_Color color) {
 
 #define PANEL_X 244
 #define PANEL_W 792
-#define PAD 32
+#define PAD LAYOUT_INSET_DIALOG
 #define TITLE_H 40
 #define LINE_H 28
 #define ROW_H 64
@@ -127,7 +127,7 @@ static void draw_button(const char *label, int x, int y, int w, bool focused,
     /* README §3.1: the focused button is raised with the ring; holding A fills
      * an accent bar under the label, never behind it (text on accent fails). */
     round_rect(x, y, w, BUTTON_H, CORNER, focused ? theme.surface2 : theme.surface);
-    layout_box("button", x, y, w, BUTTON_H);
+    layout_box("button@j", x, y, w, BUTTON_H);
     if (focused) focus_ring(x, y, w, BUTTON_H, CORNER);
     if (progress > 0) {
         int fill = (int)((w - 24) * SDL_min(1.0, progress));
@@ -152,7 +152,11 @@ void dialog_draw(const Dialog *dialog) {
     int height = PAD + TITLE_H + (line_count ? 12 + (int)line_count * LINE_H : 0) +
                  (dialog->row_count ? 16 + (int)dialog->row_count * ROW_H : 0) +
                  (dialog->status ? 12 + LINE_H : 0) + 28 + BUTTON_H + PAD;
-    int y = (720 - height) / 2;
+    /* GRID-1: the dialog stays in the content zone; a tall one gives up some
+     * of the room above its buttons, then sits at the zone's top. */
+    int over = SDL_max(0, height - (CONTENT_BOTTOM - CONTENT_TOP)), button_gap = SDL_max(12, 28 - over);
+    height -= 28 - button_gap;
+    int y = SDL_max(CONTENT_TOP, (720 - height) / 2);
     round_rect(PANEL_X, y, PANEL_W, height, CORNER, theme.surface);
     layout_box("dialog", PANEL_X, y, PANEL_W, height);
     ring(PANEL_X, y, PANEL_W, height, CORNER, 2, theme.line);
@@ -171,7 +175,7 @@ void dialog_draw(const Dialog *dialog) {
              * takes a button and the row is the selected value: a bar only. */
             if (on && ordinary) {
                 round_rect(x, y + 4, width, ROW_H - 8, CORNER, theme.surface2);
-                layout_box("row", x, y + 4, width, ROW_H - 8);
+                layout_box("row/dialog", x, y + 4, width, ROW_H - 8);
                 focus_ring(x, y + 4, width, ROW_H - 8, CORNER);
             } else if (on) {
                 rect(x, y + 14, 4, ROW_H - 28, theme.accent);
@@ -200,7 +204,7 @@ void dialog_draw(const Dialog *dialog) {
              dialog->status_alert ? theme.error : theme.text2);
         y += LINE_H;
     }
-    y += 28;
+    y += button_gap;
 
     const char *labels[3];
     size_t count = 0;

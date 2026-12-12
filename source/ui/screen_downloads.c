@@ -118,11 +118,13 @@ static void draw_tabs(void) {
     snprintf(queue, sizeof(queue), tr("Черга · %zu"), app.queue_count + (now_present() ? 1 : 0));
     snprintf(saved, sizeof(saved), tr("Збережені · %zu"), app.saved_count);
     int x = LEFT, middle = TABS_Y + 15;
+    layout_box("glyph@f", x, TABS_Y, hint_glyph_width("L"), 30);
     x += draw_hint_glyph("L", x + hint_glyph_width("L"), TABS_Y, theme.text2) + 22;
     const char *labels[2] = {queue, saved};
     for (int i = 0; i < 2; ++i) {
         bool active = (i == 0) == app.queue_focus;
         int width = width_of(app.normal, labels[i]);
+        layout_box("tab@f", x, TABS_Y, width, 39);
         text(app.normal, labels[i], x, middle - TTF_FontHeight(app.normal) / 2, width + 2,
              active ? theme.text : theme.text2);
         if (active) rect(x, TABS_Y + 36, width, 3, theme.accent);
@@ -151,7 +153,7 @@ static void draw_card_action(int right, int y, const char *word, SDL_Color fill)
     const char *label = tr(word);
     int glyph = hint_glyph_width("A"), width = card_action_width(word);
     round_rect(right - width, y, width, 60, CORNER, fill);
-    layout_box("button", right - width, y, width, 60);
+    layout_box("button@r", right - width, y, width, 60);
     draw_hint_glyph("A", right - width + 24 + glyph, y + 15, theme.text);
     text(app.normal, label, right - width + 24 + glyph + 12, y + 30 - TTF_FontHeight(app.normal) / 2,
          width_of(app.normal, label) + 2, theme.text);
@@ -255,7 +257,7 @@ static void draw_now(void) {
     if (focused) focus_ring(LEFT, CARD_Y, WIDTH, CARD_H, CORNER);
     /* Accent and error text only on background or surface; the raised card takes text. */
     SDL_Color strong = focused ? theme.text : theme.accent, alarm = focused ? theme.text : theme.error;
-    const int x = LEFT + 28, right = LEFT + WIDTH - 28, small = TTF_FontHeight(app.small);
+    const int x = LEFT + LAYOUT_INSET_CARD, right = LEFT + WIDTH - LAYOUT_INSET_CARD, small = TTF_FontHeight(app.small);
     const char *word = downloads_a_word();
     int action_room = 0;
     if (word) {
@@ -333,7 +335,7 @@ static void draw_now(void) {
 static void draw_queue_row(size_t i, int y, size_t number, bool focused) {
     const DownloadRequest *row = &app.queue[i];
     round_rect(LEFT, y, WIDTH, ROW_H, CORNER, focused ? theme.surface2 : theme.surface);
-    layout_box("row", LEFT, y, WIDTH, ROW_H);
+    layout_box("row/list", LEFT, y, WIDTH, ROW_H);
     if (focused) focus_ring(LEFT, y, WIDTH, ROW_H, CORNER);
     int middle = y + ROW_H / 2, x = LEFT + 20;
     mark_box(x, middle, queue_row_marked(i));
@@ -427,7 +429,7 @@ static void draw_sd_bar(uint64_t saved_bytes) {
 static void draw_saved_row(size_t i, int y, int width, bool focused) {
     const SavedFile *file = &app.saved[i];
     round_rect(LEFT, y, width, ROW_H, CORNER, focused ? theme.surface2 : theme.surface);
-    layout_box("row", LEFT, y, width, ROW_H);
+    layout_box("row/list", LEFT, y, width, ROW_H);
     if (focused) focus_ring(LEFT, y, width, ROW_H, CORNER);
     int middle = y + ROW_H / 2, x = LEFT + 20;
     mark_box(x, middle, saved_file_marked(i));

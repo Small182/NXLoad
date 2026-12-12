@@ -4,7 +4,9 @@
 #include <inttypes.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #include "language.h"
 
@@ -27,6 +29,32 @@ void format_bytes(char *out, size_t size, uint64_t bytes) {
     else if (bytes >= UINT64_C(1000000)) snprintf(out, size, "%" PRIu64 " %s", (bytes + 500000) / 1000000 >= 1000 ? 999 : (bytes + 500000) / 1000000, tr("МБ"));
     else if (bytes >= UINT64_C(1000)) snprintf(out, size, "%" PRIu64 " %s", (bytes + 500) / 1000 >= 1000 ? 999 : (bytes + 500) / 1000, tr("КБ"));
     else snprintf(out, size, "%" PRIu64 " %s", bytes, tr("Б"));
+}
+
+bool page_size_bytes(const char *label, uint64_t *bytes, bool *about) {
+    static const struct { const char *unit; double scale; } units[] = {
+        {"TiB", 1099511627776.0}, {"GiB", 1073741824.0}, {"MiB", 1048576.0}, {"KiB", 1024.0},
+        {"TB", 1e12}, {"GB", 1e9}, {"MB", 1e6}, {"KB", 1e3}, {"bytes", 1}, {"B", 1},
+    };
+    char digits[24], unit[8];
+    if (!label) return false;
+    /* The host writes an estimate as «≈ 443.5 MB» or «~443.5 MB». */
+    bool approx = !strncmp(label, "\xe2\x89\x88", 3) || label[0] == '~';
+    if (approx) label += label[0] == '~' ? 1 : 3;
+    while (*label == ' ') ++label;
+    if (sscanf(label, "%23[0-9.,] %7s", digits, unit) != 2) return false;
+    for (char *c = digits; *c; ++c)
+        if (*c == ',') *c = '.';
+    char *end = NULL;
+    double value = strtod(digits, &end);
+    if (!end || *end || !(value > 0) || value > 1e6) return false;
+    for (size_t i = 0; i < sizeof(units) / sizeof(*units); ++i)
+        if (!strcasecmp(unit, units[i].unit)) {
+            *bytes = (uint64_t)(value * units[i].scale + 0.5);
+            if (about) *about = approx;
+            return *bytes != 0;
+        }
+    return false;
 }
 
 void format_speed(char *out, size_t size, double bytes_per_second) {

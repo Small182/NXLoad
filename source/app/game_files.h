@@ -41,13 +41,15 @@ typedef struct {
     GameCardState state;
     bool slot[GAME_SLOT_COUNT];
     uint64_t base_bytes;            /* first base file with a known size, 0 = unknown */
+    bool base_about;                /* that size is the page's string (DEF-29): «≈» */
     char update_version[24];        /* "v…" of the first update in page order, or empty */
     char update_display[16];        /* its "1.3.0" if the name gives it */
     uint64_t update_bytes;          /* the first update's size, 0 = unknown */
+    bool update_about;              /* that size is the page's string (DEF-29): «≈» */
     size_t dlc_count;
     size_t file_count;
-    uint64_t total_bytes;           /* known sizes only */
-    bool total_partial;             /* some size is unknown: draw «≈» */
+    uint64_t total_bytes;           /* measured sizes, else the page's (DEF-29) */
+    bool total_partial;             /* some size is the page's or unknown: draw «≈» */
     size_t marked;
 } GameCard;
 

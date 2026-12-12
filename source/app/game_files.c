@@ -5,6 +5,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "app/units.h"
+
 enum file_kind game_file_kind(const GameFile *file, FileName *name) {
     FileName local;
     if (!name) name = &local;
@@ -40,17 +42,27 @@ static void build_card(const GameSourceInput *in, GameCard *card) {
         const GameFile *file = &in->files[i];
         FileName name;
         enum file_kind kind = game_file_kind(file, &name);
-        if (file->bytes) card->total_bytes += file->bytes;
-        else card->total_partial = true;
+        /* DEF-29: a file the size request never measured (a ROMsHQ signed
+         * button cannot be probed) counts with the page's own size string,
+         * marked «≈»; file->bytes stays what was measured. */
+        uint64_t bytes = file->bytes;
+        bool about = false;
+        if (!bytes && page_size_bytes(file->size, &bytes, NULL)) about = true;
+        card->total_bytes += bytes;
+        if (!file->bytes) card->total_partial = true;
         if (in->marked && in->marked[i]) ++card->marked;
         if (kind == FILE_KIND_BASE) {
-            if (!card->base_bytes) card->base_bytes = file->bytes;
+            if (!card->base_bytes) {
+                card->base_bytes = bytes;
+                card->base_about = about;
+            }
             card->slot[GAME_SLOT_BASE] = true;
         } else if (kind == FILE_KIND_UPDATE) {
             /* The first update in page order, its size and version together:
              * which one is newest is not decided yet (README §2.4, DEC-5 №4). */
             if (!card->slot[GAME_SLOT_UPDATE]) {
-                card->update_bytes = file->bytes;
+                card->update_bytes = bytes;
+                card->update_about = about;
                 snprintf(card->update_version, sizeof(card->update_version), "%s", name.version);
                 snprintf(card->update_display, sizeof(card->update_display), "%s", name.display);
             }

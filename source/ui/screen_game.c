@@ -177,30 +177,11 @@ static void size_text(char *out, size_t size, uint64_t bytes, bool partial) {
 /* A size the catalogue page printed («443.5 MB», «4 GiB»; catalog.c
  * labeled_size) in the app's own units (app/units.h): «443,5 МБ». */
 static bool page_size(const char *label, char *out, size_t size) {
-    static const struct { const char *unit; double scale; } units[] = {
-        {"TiB", 1099511627776.0}, {"GiB", 1073741824.0}, {"MiB", 1048576.0}, {"KiB", 1024.0},
-        {"TB", 1e12}, {"GB", 1e9}, {"MB", 1e6}, {"KB", 1e3}, {"bytes", 1}, {"B", 1},
-    };
-    char number[24], unit[8];
-    /* The host writes an estimate as «≈ 443.5 MB»: the mark stays, the number is ours. */
-    const char *approx = "\xe2\x89\x88";
-    bool about = !strncmp(label, approx, 3) || label[0] == '~';
-    if (about) label += label[0] == '~' ? 1 : 3;
-    while (*label == ' ') ++label;
-    if (sscanf(label, "%23[0-9.,] %7s", number, unit) != 2) return false;
-    for (char *c = number; *c; ++c)
-        if (*c == ',') *c = '.';
-    char *end = NULL;
-    double value = strtod(number, &end);
-    if (!end || *end || value <= 0) return false;
-    for (size_t i = 0; i < sizeof(units) / sizeof(*units); ++i)
-        if (!strcasecmp(unit, units[i].unit)) {
-            char bytes[32];
-            format_bytes(bytes, sizeof(bytes), (uint64_t)(value * units[i].scale + 0.5));
-            snprintf(out, size, about ? "\xe2\x89\x88 %s" : "%s", bytes);
-            return true;
-        }
-    return false;
+    uint64_t bytes = 0;
+    bool about = false;
+    if (!page_size_bytes(label, &bytes, &about)) return false;
+    size_text(out, size, bytes, about);
+    return true;
 }
 
 static void card_status(const GameCard *card, CatalogSource source, char *out, size_t size, SDL_Color *ink) {
@@ -256,11 +237,11 @@ static void draw_card(CatalogSource source, const GameCard *card) {
         else if (!present) {
             snprintf(value, sizeof(value), "%s", tr("немає"));
             ink = theme.text3;
-        } else if (s == GAME_SLOT_BASE) size_text(value, sizeof(value), card->base_bytes, false);
+        } else if (s == GAME_SLOT_BASE) size_text(value, sizeof(value), card->base_bytes, card->base_about);
         else if (s == GAME_SLOT_UPDATE) {
             if (card->update_display[0]) snprintf(value, sizeof(value), "v%s", card->update_display);
             else if (card->update_version[0]) snprintf(value, sizeof(value), "%s", card->update_version);
-            else size_text(value, sizeof(value), card->update_bytes, false);
+            else size_text(value, sizeof(value), card->update_bytes, card->update_about);
         } else snprintf(value, sizeof(value), tr("%zu шт."), card->dlc_count);
         /* Update keeps 96 px free on its right for «найновіше» later (DEC-5 №4). */
         text(app.small, value, sx, sy + 36, 112, ink);

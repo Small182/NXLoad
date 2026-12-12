@@ -147,7 +147,7 @@ static int draw_pill(int right) {
     pill_state(&pill);
     const int w = pill.busy ? PILL_BUSY_W : PILL_EMPTY_W, x = right - w, y = MIDDLE - PILL_H / 2;
     round_rect(x, y, w, PILL_H, PILL_H / 2, theme.surface);
-    layout_box("chip", x, y, w, PILL_H);
+    layout_box("chip@fr", x, y, w, PILL_H);
     ring(x, y, w, PILL_H, PILL_H / 2, 1, theme.line);
     const int pad = pill.busy ? 12 : 8;
     int glyph = draw_hint_glyph("ZR", x + pad + hint_glyph_width("ZR"), MIDDLE - 15, theme.text2);
@@ -179,6 +179,8 @@ static void draw_title(int room_right) {
     name = tr(name);
     int name_w = width_of(app.large, name);
     text(app.large, name, TITLE_X, ON_BASELINE(app.large), name_w + 4, theme.text);
+    /* GRID-1: the title leads the left flow (the banner follows it). */
+    layout_box("text@f", TITLE_X, ON_BASELINE(app.large), name_w, TTF_FontHeight(app.large));
     int x = TITLE_X + name_w + 16;
     char banner[256];
     SDL_Color ink;
@@ -188,7 +190,7 @@ static void draw_title(int room_right) {
         int room = room_right - x, body_w = width_of(app.normal, banner);
         if (body_w + 32 <= room) {
             round_rect(x, MIDDLE - 18, body_w + 32, 36, 18, theme.surface);
-            layout_box("chip", x, MIDDLE - 18, body_w + 32, 36);
+            layout_box("chip@f", x, MIDDLE - 18, body_w + 32, 36);
             text(app.normal, banner, x + 16, MIDDLE - body_h / 2, body_w + 4, ink);
         } else if (body_w <= room) {
             text(app.normal, banner, x, ON_BASELINE(app.normal), room, ink);
@@ -229,6 +231,9 @@ void draw_header(void) {
     right_text(app.normal, label, right - w, text_y, w + 2, app.sd_known ? theme.text : theme.text2);
     right -= w + 10 + 16;
     sd_icon(right, MIDDLE, theme.text2);
+    /* GRID-1: the status (SD to the battery) leads the right flow, the pill
+     * follows it; recorded as one box. */
+    layout_box("text@fr", right, text_y, RIGHT_END - right, TTF_FontHeight(app.normal));
     right -= GAP;
     int pill_left = draw_pill(right);
     draw_title(pill_left - GAP);

@@ -37,10 +37,10 @@ void text(TTF_Font *font, const char *str, int x, int y, int width, SDL_Color co
 void centered_text(TTF_Font *font, const char *label, int x, int y, int width, SDL_Color color);
 void right_text(TTF_Font *font, const char *label, int x, int y, int width, SDL_Color color);
 void icon_circle(int x, int y, int radius, int thickness, SDL_Color color);
-/* README §3.1 focus: a 3 px accent ring 3 px outside the element (radius: the
- * element's corner radius, 0 for square), drawn by draw_focus_ring() at the
- * end of the frame; a later call in the same frame replaces it. focus_box also
- * raises the element's fill to surface 2. */
+/* Focus (study §5.4): a 4 px ring centred on the element's edge (radius: the
+ * element's corner radius, 0 for square) in a ring_a/ring_b pulse, drawn by
+ * draw_focus_ring() at the end of the frame; a later call in the same
+ * frame replaces it. focus_box also raises the element's fill to surface 2. */
 void ring(int x, int y, int w, int h, int radius, int thickness, SDL_Color color);
 void focus_ring(int x, int y, int w, int h, int radius);
 void focus_box(int x, int y, int w, int h);

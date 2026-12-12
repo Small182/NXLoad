@@ -66,7 +66,8 @@ Theme theme;
 /* The focus ring waits for the end of the frame (present): one slot, so a
  * screen shows exactly one ring, a layer's ring replaces the screen's, and
  * a scrim drops the ring of whatever it covers (README §3.1). */
-#define RING_REACH 6
+#define RING_REACH 2
+#define RING_STROKE (2 * RING_REACH)
 static struct {
     bool set, clipped;
     int x, y, w, h, radius;
@@ -172,8 +173,8 @@ static int corner_inset(int radius, int i) {
     return radius - (int)(SDL_sqrt((double)radius * radius - dy * dy) + 0.5);
 }
 
-/* Focus rings drawn since the last focus_rings_take(): every 3 px accent
- * ring is one. */
+/* Focus rings drawn since the last focus_rings_take(): draw_focus_ring
+ * counts each one it draws. */
 static unsigned focus_rings;
 
 unsigned focus_rings_take(void) {
@@ -184,7 +185,6 @@ unsigned focus_rings_take(void) {
 
 void ring(int x, int y, int w, int h, int radius, int thickness, SDL_Color color) {
     if (w <= 0 || h <= 0) return;
-    if (thickness == 3 && !memcmp(&color, &theme.accent, sizeof(color))) ++focus_rings;
     radius = SDL_min(radius, SDL_min(w, h) / 2);
     int inner_radius = SDL_max(0, radius - thickness);
     for (int row = 0; row < h; ++row) {
@@ -232,14 +232,32 @@ void scrim(void) {
     SDL_SetRenderDrawBlendMode(app.renderer, mode);
 }
 
+/* Study §5.4 (Hub's highlight): the ring colour moves ring_a -> ring_b by
+ * (sin(t / 350 * 2) + 1) / 2, t in milliseconds. The desktop build holds t at
+ * 0 (the midpoint of the two colours), so shots and the gate stay the same
+ * from run to run; the pulse itself only runs on Switch. */
+static SDL_Color ring_color(void) {
+#ifdef __SWITCH__
+    double t = (double)SDL_GetTicks64();
+#else
+    double t = 0;
+#endif
+    double mix = (SDL_sin(t / 350.0 * 2.0) + 1.0) / 2.0;
+    SDL_Color a = theme.ring_a, b = theme.ring_b;
+    return (SDL_Color){(Uint8)(a.r + (b.r - a.r) * mix + 0.5), (Uint8)(a.g + (b.g - a.g) * mix + 0.5),
+                       (Uint8)(a.b + (b.b - a.b) * mix + 0.5), 255};
+}
+
 void draw_focus_ring(void) {
     if (!pending_ring.set) return;
-    /* 3 px of accent, 3 px away from the element. */
+    /* A 4 px stroke centred on the element's edge: 2 px outside, 2 px inside,
+     * following the element's corner radius (study §5.4). */
     int radius = pending_ring.radius ? pending_ring.radius + RING_REACH : 0;
     if (pending_ring.clipped) SDL_RenderSetClipRect(app.renderer, &pending_ring.clip);
     ring(pending_ring.x - RING_REACH, pending_ring.y - RING_REACH, pending_ring.w + 2 * RING_REACH,
-         pending_ring.h + 2 * RING_REACH, radius, 3, theme.accent);
+         pending_ring.h + 2 * RING_REACH, radius, RING_STROKE, ring_color());
     if (pending_ring.clipped) SDL_RenderSetClipRect(app.renderer, NULL);
+    ++focus_rings;
     pending_ring.set = false;
 }
 

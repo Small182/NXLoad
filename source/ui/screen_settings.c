@@ -15,13 +15,12 @@
 #include "ui/parts.h"
 #include "ui/widgets.h"
 
-/* R6 Settings (design README §2.10, board 15-settings.png). The old header
- * stays above until R7, so the board's rows sit 24 px lower. */
-#define TITLE_Y 84
-#define TABS_Y 128
+/* R6 Settings (design README §2.10, board 15-settings.png). Since R7 the
+ * title «Налаштування» and the version are in the header (ui/header.c). */
+#define TABS_Y 104
 #define LIST_X 40
 #define LIST_W 720
-#define LIST_Y 180
+#define LIST_Y 156
 #define ROW_H 64
 #define ROW_PITCH 80
 /* The footer (hints.c) starts at y 662. */
@@ -93,7 +92,7 @@ static void row_help(SettingRow row, const char **first, const char **second) {
                  "Без цього працює каталог з кешу.";
         break;
     case SETTINGS_REFRESH_CATALOG:
-        *first = "Завантажує всі три каталоги заново. Під час завантаження гри чекає, поки воно скінчиться.";
+        *first = "Завантажує всі три каталоги заново. Поки качається гра, оновлення чекає.";
         break;
     case SETTINGS_THEME:
         *first = "OLED — чорне тло, що береже екран і батарею. Світла — для яскравого світла.";
@@ -293,48 +292,24 @@ static void draw_button_row(SettingRow row, int y, bool focused) {
     }
 }
 
-/* Splits a paragraph into lines of the panel's width; returns the y below. */
-static int draw_paragraph(const char *paragraph, int x, int y, int width) {
-    char words[512], line[256] = {0};
-    snprintf(words, sizeof(words), "%s", tr(paragraph));
-    const int step = 28;
-    for (char *word = strtok(words, " "); word; word = strtok(NULL, " ")) {
-        char candidate[256];
-        snprintf(candidate, sizeof(candidate), "%s%s%s", line, line[0] ? " " : "", word);
-        if (line[0] && width_of(dialog_body_font, candidate) > width) {
-            text(dialog_body_font, line, x, y, width, theme.text2);
-            y += step;
-            snprintf(line, sizeof(line), "%s", word);
-        } else {
-            snprintf(line, sizeof(line), "%s", candidate);
-        }
-    }
-    if (line[0]) {
-        text(dialog_body_font, line, x, y, width, theme.text2);
-        y += step;
-    }
-    return y;
-}
-
 static void draw_panel(SettingRow row) {
     round_rect(PANEL_X, LIST_Y, PANEL_W, PANEL_H, 16, theme.surface);
     int x = PANEL_X + PANEL_PAD, width = PANEL_W - 2 * PANEL_PAD;
     text(app.normal, row_label(row), x, LIST_Y + 24, width, theme.text);
     const char *first, *second;
     row_help(row, &first, &second);
-    int y = draw_paragraph(first, x, LIST_Y + 68, width);
-    if (second) draw_paragraph(second, x, y + 12, width);
+    int y = draw_paragraph(first, x, LIST_Y + 68, width, theme.text2);
+    if (second) y = draw_paragraph(second, x, y + 12, width, theme.text2);
+    /* A failure the row's grey line cuts («· HTTP …») is here in full. */
+    char line[CATALOG_TEXT + 160];
+    bool alert = false;
+    if (row_line(row, line, sizeof(line), &alert) && alert) draw_paragraph(line, x, y + 12, width, theme.error);
     if (settings_row_is_switch(row))
         draw_control_hints(app.small, "← / →  або   A  перемикає", x, LIST_Y + PANEL_H - 52, width,
                            theme.text3, HINTS_LEFT);
 }
 
 void draw_settings(void) {
-    char version[64];
-    text(dialog_title_font, "Налаштування", LIST_X, TITLE_Y, 400, theme.text);
-    snprintf(version, sizeof(version), "NXLoad %s", NXLOAD_VERSION);
-    text(app.normal, version, LIST_X + width_of(dialog_title_font, tr("Налаштування")) + 18, TITLE_Y + 6, 300,
-         theme.text2);
     draw_tabs();
 
     const SettingRow *rows;

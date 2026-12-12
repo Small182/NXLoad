@@ -4,6 +4,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "language.h"
+#include "app/app.h"
 #include "ui/dialog.h"
 #include "ui/draw.h"
 
@@ -102,4 +104,26 @@ const char *host_label(GameFileSource source) {
     case FILE_1FICHIER: return "1fichier";
     }
     return "";
+}
+
+int draw_paragraph(const char *paragraph, int x, int y, int width, SDL_Color ink) {
+    char words[512], line[256] = {0};
+    snprintf(words, sizeof(words), "%s", tr(paragraph));
+    const int step = 28;
+    for (char *word = strtok(words, " "); word; word = strtok(NULL, " ")) {
+        char candidate[256];
+        snprintf(candidate, sizeof(candidate), "%s%s%s", line, line[0] ? " " : "", word);
+        if (line[0] && width_of(dialog_body_font, candidate) > width) {
+            text(dialog_body_font, line, x, y, width, ink);
+            y += step;
+            snprintf(line, sizeof(line), "%s", word);
+        } else {
+            snprintf(line, sizeof(line), "%s", candidate);
+        }
+    }
+    if (line[0]) {
+        text(dialog_body_font, line, x, y, width, ink);
+        y += step;
+    }
+    return y;
 }

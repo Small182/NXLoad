@@ -15,4 +15,8 @@ void mark_box(int x, int middle, bool marked);
 const char *cut_middle(TTF_Font *font, const char *label, int width);
 const char *host_label(GameFileSource source);
 
+/* Splits a paragraph (a language.c key, through tr()) into lines of WIDTH in
+ * the dialog body font; returns the y below the last line. */
+int draw_paragraph(const char *paragraph, int x, int y, int width, SDL_Color ink);
+
 #endif

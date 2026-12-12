@@ -172,6 +172,35 @@ static void size_text(char *out, size_t size, uint64_t bytes, bool partial) {
     snprintf(out, size, "%s%s", partial ? "≈ " : "", number);
 }
 
+/* A size the catalogue page printed («443.5 MB», «4 GiB»; catalog.c
+ * labeled_size) in the app's own units (app/units.h): «443,5 МБ». */
+static bool page_size(const char *label, char *out, size_t size) {
+    static const struct { const char *unit; double scale; } units[] = {
+        {"TiB", 1099511627776.0}, {"GiB", 1073741824.0}, {"MiB", 1048576.0}, {"KiB", 1024.0},
+        {"TB", 1e12}, {"GB", 1e9}, {"MB", 1e6}, {"KB", 1e3}, {"bytes", 1}, {"B", 1},
+    };
+    char number[24], unit[8];
+    /* The host writes an estimate as «≈ 443.5 MB»: the mark stays, the number is ours. */
+    const char *approx = "\xe2\x89\x88";
+    bool about = !strncmp(label, approx, 3) || label[0] == '~';
+    if (about) label += label[0] == '~' ? 1 : 3;
+    while (*label == ' ') ++label;
+    if (sscanf(label, "%23[0-9.,] %7s", number, unit) != 2) return false;
+    for (char *c = number; *c; ++c)
+        if (*c == ',') *c = '.';
+    char *end = NULL;
+    double value = strtod(number, &end);
+    if (!end || *end || value <= 0) return false;
+    for (size_t i = 0; i < sizeof(units) / sizeof(*units); ++i)
+        if (!strcasecmp(unit, units[i].unit)) {
+            char bytes[32];
+            format_bytes(bytes, sizeof(bytes), (uint64_t)(value * units[i].scale + 0.5));
+            snprintf(out, size, about ? "\xe2\x89\x88 %s" : "%s", bytes);
+            return true;
+        }
+    return false;
+}
+
 static void card_status(const GameCard *card, CatalogSource source, char *out, size_t size, SDL_Color *ink) {
     char total[40];
     *ink = theme.text2;
@@ -279,10 +308,13 @@ static void draw_file_row(const GameRow *r, const GameCard *card, int y, bool fo
         file_name_detail(&parsed, about, sizeof(about));
         snprintf(detail, sizeof(detail), "%s%s%s", host_label(file->source), about[0] ? " · " : "", about);
         if (file->bytes) size_text(size, sizeof(size), file->bytes, false);
-        else snprintf(size, sizeof(size), "%s", tr(file->size[0] ? file->size : "розмір уточнюється"));
+        else if (!page_size(file->size, size, sizeof(size)))
+            snprintf(size, sizeof(size), "%s", tr(file->size[0] ? file->size : "розмір уточнюється"));
     }
     int name_x = r->file < 0 ? FILES_X + 56 : FILES_X + 142;
     int size_w = 180;
+    /* «розмір уточнюється» is wider than a size: the column grows to fit it. */
+    if (!queued && width_of(app.normal, size) > size_w) size_w = width_of(app.normal, size);
     text(app.normal, cut_middle(app.normal, name, FILES_X + FILES_W - size_w - 16 - name_x),
          name_x, y + 6, FILES_X + FILES_W - size_w - 16 - name_x, theme.text);
     text(app.small, detail, name_x, y + 36, 420, theme.text2);
@@ -370,9 +402,9 @@ static void draw_set(const GameRow *rows, size_t count) {
     char header[96], total[40];
     if (!marked) {
         text(app.normal, "Твій набір", SET_X + 20, FILES_Y + 14, SET_W - 40, theme.text);
-        text(app.small, "Познач файли кнопкою X, щоб додати кілька разом", SET_X + 20, FILES_Y + 56,
-             SET_W - 40, theme.text2);
-        draw_control_hints(app.small, "ZR + X  Позначити все", SET_X + 20, FILES_Y + 110, SET_W - 40,
+        int y = draw_paragraph("Познач файли кнопкою X, щоб додати кілька разом", SET_X + 20, FILES_Y + 56,
+                               SET_W - 40, theme.text2);
+        draw_control_hints(app.small, "ZR + X  Позначити все", SET_X + 20, y + 16, SET_W - 40,
                            theme.text2, false);
         return;
     }

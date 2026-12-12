@@ -272,11 +272,13 @@ static bool start(int argc, char **argv, Session *s) {
     if (s->ok) {
         IMG_Init(IMG_INIT_JPG | IMG_INIT_PNG | IMG_INIT_WEBP);
         SDL_CreateWindowAndRenderer(1280, 720, 0, &app.window, &app.renderer);
+        /* TOK-1 §5.2, Hub's sizes: titles 28 (screens and dialogs share
+         * one font), rows and dialog bodies 20, secondary 18. */
         app.small = font_open(&font, 18);
-        app.normal = font_open(&font, 23);
-        app.large = font_open(&font, 39);
-        dialog_title_font = font_open(&font, 30);
-        dialog_body_font = font_open(&font, 20);
+        app.normal = font_open(&font, 20);
+        app.large = font_open(&font, 28);
+        dialog_title_font = app.large;
+        dialog_body_font = app.normal;
         s->ok = app.window && app.renderer && app.small && app.normal && app.large &&
                 dialog_title_font && dialog_body_font;
     }
@@ -479,8 +481,7 @@ static void stop(Session *s) {
     if (app.small) TTF_CloseFont(app.small);
     if (app.normal) TTF_CloseFont(app.normal);
     if (app.large) TTF_CloseFont(app.large);
-    if (dialog_title_font) TTF_CloseFont(dialog_title_font);
-    if (dialog_body_font) TTF_CloseFont(dialog_body_font);
+    dialog_title_font = dialog_body_font = NULL; /* app.large and app.normal */
     if (app.renderer) SDL_DestroyRenderer(app.renderer);
     if (app.window) SDL_DestroyWindow(app.window);
     IMG_Quit();

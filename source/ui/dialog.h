@@ -46,8 +46,8 @@ typedef struct {
  * top (0 = none) and the buttons held now. A new dialog starts with its
  * default focus and no hold. */
 /* Opened and closed by main.c; outside App so its size stays fixed. */
-extern TTF_Font *dialog_title_font; /* 30 */
-extern TTF_Font *dialog_body_font;  /* 20 */
+extern TTF_Font *dialog_title_font; /* 28: app.large (TOK-1 §5.2) */
+extern TTF_Font *dialog_body_font;  /* 20: app.normal */
 
 void dialog_track(int id, u64 held);
 /* A hold is running: input() must run and draw() must redraw every pass. */

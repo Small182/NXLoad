@@ -121,25 +121,27 @@ static void draw_update_spinner(int x, int y) {
 void draw_update_progress(void) {
     rect(0, 0, 1280, 720, theme.background);
     layout_box("screen", 0, 0, 1280, 720);
-    rect(190, 216, 900, 268, theme.surface);
-    layout_box("dialog", 190, 216, 900, 268);
-    text(app.large, "Оновлення NXLoad", 224, 245, 828, theme.text);
+    /* GRID-1: columns 2..9 (244..1036), text on the dialog inset. */
+    enum { PX = 244, PW = 792, TX = PX + LAYOUT_INSET_DIALOG, TW = PW - 2 * LAYOUT_INSET_DIALOG };
+    rect(PX, 216, PW, 268, theme.surface);
+    layout_box("dialog", PX, 216, PW, 268);
+    text(app.large, "Оновлення NXLoad", TX, 245, TW, theme.text);
     if (update_waiting_for_install()) {
-        centered_text(app.normal, "Очікуйте встановлення", 224, 323, 828, theme.accent);
+        centered_text(app.normal, "Очікуйте встановлення", TX, 323, TW, theme.accent);
         draw_update_spinner(640, 410);
         return;
     }
-    text(app.normal, "Завантаження оновлення NXLoad…", 224, 323, 828, theme.text2);
+    text(app.normal, "Завантаження оновлення NXLoad…", TX, 323, TW, theme.text2);
     uint64_t total = atomic_load(&app.download.total);
     if (!total) return;
     uint64_t have = atomic_load(&app.download.received);
     double progress = SDL_min(1.0, (double)have / total);
-    rect(224, 382, 828, 8, theme.track);
-    rect(224, 382, (int)(828 * progress), 8, theme.accent);
+    rect(TX, 382, TW, 8, theme.track);
+    rect(TX, 382, (int)(TW * progress), 8, theme.accent);
     char line[96];
     snprintf(line, sizeof(line), tr("%.1f%%  ·  %.1f / %.1f МіБ  ·  %.1f МіБ/с"),
              100 * progress, have / 1048576.0, total / 1048576.0, app.speed / 1048576.0);
-    text(app.small, line, 224, 405, 828, theme.text2);
+    text(app.small, line, TX, 405, TW, theme.text2);
 }
 
 /* Ukrainian has three plural forms: 1 (21, 31...), 2-4 (22-24...), the rest. */

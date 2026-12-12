@@ -187,9 +187,11 @@ unsigned focus_rings_take(void) {
 static LayoutBox layout_boxes[512];
 static size_t layout_count;
 
+/* Past the buffer the count still grows, so the check sees the loss. */
 void layout_box(const char *kind, int x, int y, int w, int h) {
     if (layout_count < sizeof(layout_boxes) / sizeof(layout_boxes[0]))
-        layout_boxes[layout_count++] = (LayoutBox){kind, x, y, w, h};
+        layout_boxes[layout_count] = (LayoutBox){kind, x, y, w, h};
+    ++layout_count;
 }
 
 size_t layout_boxes_take(const LayoutBox **boxes) {

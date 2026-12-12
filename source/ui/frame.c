@@ -201,6 +201,7 @@ void draw(void) {
         return;
     }
     if (base == LAYER_TRAILER) {
+        layout_box("screen", 0, 0, 1280, 720);
         draw_trailer();
         if (layer_open(LAYER_CONFIRM_INSTALL)) draw_installer_dialog();
         if (layer_open(LAYER_CONFIRM_EXIT)) draw_exit_confirmation();
@@ -212,11 +213,13 @@ void draw(void) {
         SDL_SetRenderDrawColor(app.renderer, theme_oled.background.r, theme_oled.background.g,
                                theme_oled.background.b, theme_oled.background.a);
         SDL_RenderClear(app.renderer);
+        layout_box("screen", 0, 0, 1280, 720);
         present();
         return;
     }
     if (base == LAYER_FULLSCREEN_SHOT) {
         rect(0, 0, 1280, 720, theme_oled.background);
+        layout_box("screen", 0, 0, 1280, 720);
         draw_game_screenshots();
         if (layer_open(LAYER_CONFIRM_INSTALL)) draw_installer_dialog();
         if (layer_open(LAYER_CONFIRM_EXIT)) draw_exit_confirmation();

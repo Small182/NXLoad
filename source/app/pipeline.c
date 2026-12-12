@@ -32,6 +32,12 @@ static void stage_failed(FichierJob *job, const char *error) {
     if (job->keep_queued) log_error("local step kept in the queue: %s", error);
 }
 
+/* DEF-32: install_package's result; its error text carries the rc (install.c). */
+static void log_install(const char *error) {
+    if (error) log_error("install failed: %.*s", log_cut(error, 72), error);
+    else log_info("install done");
+}
+
 void download_worker(void *arg) {
     FichierJob *job = arg;
     const char *path = job->url;
@@ -69,11 +75,14 @@ void download_worker(void *arg) {
     if (job->local_unpack || archive_name(path) || archive_signature(path)) {
         job->stage_archive = true; // read by the main thread once unpacking is set
         UnpackedPackages packages = {0};
+        log_info("unpack start%s", job->local_unpack ? ": saved archive" : "");
         const char *error = unpack_archive(job, path, NXLOAD_DOWNLOAD_DIR, &packages);
         if (error) {
+            log_error("unpack failed: %.*s", log_cut(error, 60), error);
             stage_failed(job, error);
             return;
         }
+        log_info("unpack done: %zu packages%s", packages.count, packages.has_port_files ? ", port files" : "");
         if (!job->install_after_download) {
             bool delete_archive = job->delete_rar && !packages.has_port_files;
             archive_delete_failed = delete_archive && unlink(path) != 0;
@@ -92,7 +101,9 @@ void download_worker(void *arg) {
         }
         for (size_t i = 0; i < packages.count; ++i) {
             xci_saved |= formats[i] == INSTALL_XCI;
+            log_info("install start: %s %zu of %zu", formats[i] == INSTALL_XCI ? "XCI" : "NSP", i + 1, packages.count);
             error = install_package(job, packages.paths[i], formats[i]);
+            log_install(error);
             if (error) {
                 stage_failed(job, error);
                 return;
@@ -112,7 +123,9 @@ void download_worker(void *arg) {
             job->result = "Файл збережено. NXLoad встановлює сумісні NSP та XCI.";
             return;
         }
+        log_info("install start: %s%s", format == INSTALL_XCI ? "XCI" : "NSP", job->local_install ? ", saved file" : "");
         const char *error = install_package(job, path, format);
+        log_install(error);
         if (error) {
             stage_failed(job, error);
             return;

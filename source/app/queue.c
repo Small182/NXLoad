@@ -5,11 +5,13 @@
 #include <string.h>
 
 #include "language.h"
+#include "app/file_name.h"
 #include "app/pipeline.h"
 #include "app/queue_file.h"
 #include "app/selection.h"
 #include "app/saved.h"
 #include "app/update_flow.h"
+#include "platform/log.h"
 #include "platform/thread.h"
 #include "ui/toast.h"
 
@@ -24,16 +26,64 @@ void continue_queue(void) {
     }
 }
 
-void remove_queued(size_t index) {
+/* DEF-32: what a log line names (never more of a URL than its host). */
+static const char *source_name(const DownloadRequest *r) {
+    if (r->app_update) return "update";
+    if (r->unpack) return "unpack";
+    if (r->install_local) return "install";
+    switch (r->source) {
+    case FILE_DLARCHIVE: return "dlarchive";
+    case FILE_ROMSHQ_SIGNED: return "romshq";
+    case FILE_DATANODES: return "datanodes";
+    case FILE_1FICHIER: return "1fichier";
+    }
+    return "?";
+}
+
+static const char *kind_name(uint8_t kind) {
+    switch (kind) {
+    case FILE_KIND_BASE: return "base";
+    case FILE_KIND_UPDATE: return "update";
+    case FILE_KIND_DLC: return "dlc";
+    case FILE_KIND_ARCHIVE: return "archive";
+    }
+    return "file";
+}
+
+static void url_host(const char *url, char *host, size_t capacity) {
+    const char *start = strstr(url, "://");
+    if (!start) {
+        snprintf(host, capacity, "local");
+        return;
+    }
+    start += 3;
+    size_t n = strcspn(start, "/?#:@");
+    if (start[n] == '@') { /* user info: skip it */
+        start += n + 1;
+        n = strcspn(start, "/?#:");
+    }
+    snprintf(host, capacity, "%.*s", (int)(n < capacity - 1 ? n : capacity - 1), start);
+}
+
+static void take_queued(size_t index) {
     --app.queue_count;
     memmove(&app.queue[index], &app.queue[index + 1],
             (app.queue_count - index) * sizeof(app.queue[0]));
     if (app.queue_index && app.queue_index >= app.queue_count) --app.queue_index;
 }
 
+void remove_queued(size_t index) {
+    take_queued(index);
+    log_info("queue: removed, %zu queued", app.queue_count);
+}
+
 void start_active_transfer(void) {
     const DownloadRequest *request = &app.active_transfer;
     FichierJob *job = &app.download;
+    char host[33];
+    url_host(request->url, host, sizeof(host));
+    log_info("transfer %s: %s, %s, %s, %llu MiB", app.download_paused ? "resume" : "start",
+             source_name(request), host, kind_name(request->kind), (unsigned long long)(request->bytes >> 20));
     memset(job, 0, sizeof(*job));
     atomic_init(&job->cancelled, false);
     atomic_init(&job->pause_requested, false);
@@ -81,7 +131,7 @@ static void launch_next_transfer(void) {
     /* Focus follows the item: the focused row that starts takes it to «Зараз». */
     if (app.queue_focus && !app.queue_index) set_now_focus(true);
     app.active_transfer = app.queue[0];
-    remove_queued(0);
+    take_queued(0);
     start_active_transfer();
 }
 
@@ -104,6 +154,7 @@ static const char *enqueue(const DownloadRequest *request, bool jump) {
         if (same_transfer(request, &app.queue[i])) return "Цей файл уже в черзі";
     if (app.queue_count == DOWNLOAD_QUEUE_LIMIT) return "Черга заповнена";
     app.queue[app.queue_count++] = *request;
+    log_info("queue: added %s, %zu queued", source_name(request), app.queue_count);
     if (app.download_busy || app.download_paused) {
         if (!save_download_queue()) return "Не вдалося зберегти чергу завантажень";
         return "Додано до черги";
@@ -192,6 +243,17 @@ void finish_download(void) {
              * pause so nothing was deleted, and now it leaves the card. */
             app.download_paused = false;
             app.download.result = "Download cancelled";
+        }
+        {
+            const char *result = app.download.result ? app.download.result : "";
+            const char *state = app.download_paused ? "paused" :
+                                !strcmp(result, "Download cancelled") ? "cancelled" :
+                                finished_well(&app.download) ? "done" : "failed";
+            /* The result text only for a failure (a «Готово» says nothing new). */
+            const char *why = strcmp(state, "failed") ? "" : result;
+            log_info("transfer %s: %s, %llu MiB%s%.*s", state, source_name(&app.active_transfer),
+                     (unsigned long long)(atomic_load(&app.download.received) >> 20), *why ? ", " : "",
+                     log_cut(why, 48), why);
         }
         if (app.download.update_staged) {
             app.update_ready = true;

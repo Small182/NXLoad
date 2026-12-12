@@ -1250,6 +1250,8 @@ void catalog_probe_size(GameFile *file, char name[CATALOG_TEXT], atomic_bool *ca
     if (!size && url && !strncmp(url, DATANODES, sizeof(DATANODES) - 1))
         datanodes_size(curl, url, cancel, file->size);
     curl_easy_cleanup(curl);
+    log_debug("size probe: source %d, %llu bytes, name %s", (int)file->source, (unsigned long long)size,
+              *name ? "given" : "none");
     if (size) {
         file->bytes = size;
         static const char *const units[] = {"B", "KiB", "MiB", "GiB", "TiB"};

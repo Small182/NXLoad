@@ -2,9 +2,11 @@
 #include "power.h"
 
 #include "app/transfer_state.h"
+#include "platform/log.h"
 
 void darken_download_screen(void) {
     app.dimmed = true;
+    log_info("screen off");
     if (appletGetOperationMode() != AppletOperationMode_Handheld ||
         appletGetFocusState() != AppletFocusState_InFocus) return;
     if (R_SUCCEEDED(appletSetLcdBacklightOffEnabled(true))) {
@@ -31,6 +33,7 @@ bool wake_download_screen(void) {
     }
     app.backlight = BACKLIGHT_UNCHANGED;
     app.dimmed = false;
+    log_info("screen on");
     return true;
 }
 

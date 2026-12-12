@@ -235,3 +235,10 @@ void log_debug(const char *format, ...) {
     write_line("DEBUG", false, format, args);
     va_end(args);
 }
+
+int log_cut(const char *text, size_t max) {
+    size_t n = strlen(text);
+    if (n <= max) return (int)n;
+    while (max && ((unsigned char)text[max] & 0xC0) == 0x80) --max;
+    return (int)max;
+}

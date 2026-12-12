@@ -1,6 +1,8 @@
 #ifndef NXLOAD_LOG_H
 #define NXLOAD_LOG_H
 
+#include <stddef.h>
+
 // Session log on the microSD card: NXLOAD_APP_DIR "/log.txt".
 //
 // log_open() keeps the LOG_KEEP_SESSIONS - 1 previous sessions as log.1.txt
@@ -31,5 +33,8 @@ void log_sync(void);
 void log_info(const char *format, ...) __attribute__((format(printf, 1, 2)));
 void log_error(const char *format, ...) __attribute__((format(printf, 1, 2)));
 void log_debug(const char *format, ...) __attribute__((format(printf, 1, 2)));
+// The bytes of text that fit in max without cutting a UTF-8 character, for
+// "%.*s" (a log line stays short: the callers cut free text to a few dozen).
+int log_cut(const char *text, size_t max);
 
 #endif

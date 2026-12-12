@@ -7,6 +7,7 @@
 #include "language.h"
 #include "app/queue.h"
 #include "app/queue_file.h"
+#include "platform/log.h"
 #include "platform/thread.h"
 
 static void update_check_worker(void *arg) { check_update(arg); }
@@ -38,6 +39,8 @@ void finish_update_check(void) {
         app.update_checking = false;
         app.update_offered = app.update_check.build.id[0] != 0;
         app.update_details_open = false;
+        if (app.update_check.error) log_error("update check: failed, %.*s", log_cut(app.update_check.error, 60), app.update_check.error);
+        else log_info("update check: %s", app.update_offered ? "new build offered" : "up to date");
         snprintf(app.update_notice, sizeof(app.update_notice), "%s",
                  app.update_check.error ? app.update_check.error : app.update_offered ?
                  "Доступне оновлення NXLoad" : "Вже встановлено актуальну збірку NXLoad");

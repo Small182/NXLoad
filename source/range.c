@@ -2,6 +2,7 @@
 #define _FILE_OFFSET_BITS 64
 #include "range.h"
 #include "net_failure.h"
+#include "platform/log.h"
 
 #include <curl/curl.h>
 #include <errno.h>
@@ -788,6 +789,7 @@ RangeResult range_download(const RangeSource *source, const RangeInfo *info, Fic
                     goto done;
                 }
                 ++part->retries;
+                log_debug("range retry %u: curl %d, HTTP %ld", part->retries, (int)code, part->response.status);
                 if (!request_remaining(multi, part)) goto done;
                 ++active;
                 rescheduled = true;

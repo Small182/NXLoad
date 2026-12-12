@@ -9,6 +9,7 @@
 
 #include "app/file_name.h"
 #include "platform/safe_file.h"
+#include "platform/log.h"
 
 /* Persist requests by value; signed delivery URLs are NOT saved here. The
  * catalog URL and source ID allow a fresh link to be resolved after restart. */
@@ -123,7 +124,15 @@ static bool write_download_queue(FILE *file, const void *context) {
         fwrite(queue->items, sizeof(*queue->items), queue->count, file) == queue->count;
 }
 
+static bool write_queue(void);
+
 bool save_download_queue(void) {
+    if (write_queue()) return true;
+    log_error("queue: not saved (%zu queued)", app.queue_count);
+    return false;
+}
+
+static bool write_queue(void) {
     bool active = (app.download_busy || app.download_paused) &&
                   !app.active_transfer.app_update;
     size_t count = app.queue_count + (active ? 1 : 0);
@@ -214,8 +223,10 @@ static bool load_download_queue_path(const char *path) {
 }
 
 void load_download_queue(void) {
-    if (!load_download_queue_path(DOWNLOAD_QUEUE_PATH))
-        load_download_queue_path(DOWNLOAD_QUEUE_BACKUP);
+    bool loaded = load_download_queue_path(DOWNLOAD_QUEUE_PATH) ||
+                  load_download_queue_path(DOWNLOAD_QUEUE_BACKUP);
+    if (loaded) log_info("queue: loaded %zu items, the first paused", app.queue_count + 1);
+    else if (!access(DOWNLOAD_QUEUE_PATH, F_OK)) log_error("queue: saved queue not readable");
 }
 
 static bool base_before(const DownloadRequest *base, const DownloadRequest *other) {

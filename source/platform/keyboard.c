@@ -10,6 +10,8 @@ bool keyboard(char *out, size_t capacity, const char *title, const char *guide, 
     SwkbdConfig config;
     if (R_FAILED(swkbdCreate(&config, 0))) return false;
     swkbdConfigMakePresetDefault(&config);
+    /* The preset sets SwkbdType_QWERTY (Latin layouts only); Normal follows the system language. */
+    swkbdConfigSetType(&config, SwkbdType_Normal);
     swkbdConfigSetHeaderText(&config, tr(title));
     swkbdConfigSetGuideText(&config, tr(guide));
     swkbdConfigSetOkButtonText(&config, tr(button));

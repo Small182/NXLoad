@@ -48,14 +48,18 @@ static void move_in_library(u64 buttons) {
         if (buttons & (down_buttons | HidNpadButton_A)) app.genre_focus = false;
         return;
     }
-    size_t index = app.game_index;
+    /* R9-d: Up on the first row wraps to the last row, same column (the
+     * last cover when that row is shorter); Down on the last row wraps to
+     * the first. The hold repeat stops at the edge. Up never enters the
+     * genre tabs (only an empty grid leaves the focus there). */
+    size_t index = app.game_index, last_row = (app.game_count - 1) / GRID_COLUMNS;
     if (buttons & up_buttons) {
         if (index >= GRID_COLUMNS) index -= GRID_COLUMNS;
-        else app.genre_focus = true;
-    } else if ((buttons & down_buttons) && app.game_count &&
-               index / GRID_COLUMNS < (app.game_count - 1) / GRID_COLUMNS)
-        index = SDL_min(index + GRID_COLUMNS, app.game_count - 1);
-    else if ((buttons & left_buttons) && index % GRID_COLUMNS) --index;
+        else if (!held_repeat()) index = SDL_min(last_row * GRID_COLUMNS + index % GRID_COLUMNS, app.game_count - 1);
+    } else if (buttons & down_buttons) {
+        if (index / GRID_COLUMNS < last_row) index = SDL_min(index + GRID_COLUMNS, app.game_count - 1);
+        else if (!held_repeat()) index %= GRID_COLUMNS;
+    } else if ((buttons & left_buttons) && index % GRID_COLUMNS) --index;
     else if ((buttons & right_buttons) && index % GRID_COLUMNS < GRID_COLUMNS - 1 &&
              index + 1 < app.game_count) ++index;
     if (index != app.game_index) {

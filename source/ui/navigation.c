@@ -63,9 +63,22 @@
 #include "ui/input_settings.h"
 #include "ui/input_library.h"
 
+static bool repeat_press;
+
+void set_held_repeat(bool repeat) { repeat_press = repeat; }
+bool held_repeat(void) { return repeat_press; }
+
+/* Up/Down in a list: a fresh press at an end wraps to the other end (R9-d),
+ * the hold repeat stops at the end so a held key never cycles past it. */
 size_t move(size_t current, size_t count, u64 buttons) {
-    if (current && (buttons & up_buttons)) --current;
-    if (current + 1 < count && (buttons & down_buttons)) ++current;
+    if (!count) return current;
+    if (buttons & up_buttons) {
+        if (current) --current;
+        else if (!repeat_press) current = count - 1;
+    } else if (buttons & down_buttons) {
+        if (current + 1 < count) ++current;
+        else if (!repeat_press) current = 0;
+    }
     return current;
 }
 

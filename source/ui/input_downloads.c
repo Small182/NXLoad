@@ -180,15 +180,23 @@ void input_downloads(u64 buttons) {
     if (buttons & (right_buttons | HidNpadButton_R)) set_downloads_tab(false);
     queue_side = app.queue_focus;
     if (queue_side && now_focused()) {
-        /* The header takes no focus (R1-3): Up stays on «Зараз». */
-        if ((buttons & down_buttons) && app.queue_count) {
+        /* The header takes no focus (R1-3). «Зараз» is the first row: a
+         * fresh Up wraps to the last queued file (R9-d). */
+        if ((buttons & up_buttons) && app.queue_count && !held_repeat()) {
+            set_now_focus(false);
+            app.queue_index = app.queue_count - 1;
+        } else if ((buttons & down_buttons) && app.queue_count) {
             set_now_focus(false);
             app.queue_index = 0;
         }
         return;
     }
-    if ((buttons & up_buttons) && !(app.queue_focus ? app.queue_index : app.saved_index)) {
-        if (app.queue_focus && now_present()) set_now_focus(true);
+    /* Up from the first queued file goes to «Зараз»; a fresh Down from the
+     * last one wraps to it (R9-d). Without «Зараз», move() wraps. */
+    if (app.queue_focus && now_present() &&
+        (((buttons & up_buttons) && !app.queue_index) ||
+         ((buttons & down_buttons) && app.queue_index + 1 >= app.queue_count && !held_repeat()))) {
+        set_now_focus(true);
         return;
     }
     if (app.queue_focus) app.queue_index = move(app.queue_index, app.queue_count, buttons);

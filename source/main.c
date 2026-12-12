@@ -348,14 +348,17 @@ static void run(Session *s) {
             u64 vertical = padGetButtons(&s->pad) & (up_buttons | down_buttons);
             uint64_t now = SDL_GetTicks64();
             pump_daily_checks(now);
+            bool repeat = false;
             if (held != vertical || (buttons & (up_buttons | down_buttons))) {
                 next_scroll = now + 280;
             } else if (vertical && now >= next_scroll) {
                 buttons |= vertical;
                 next_scroll = now + 110;
+                repeat = true;
             }
             held = vertical;
             track_dialog(padGetButtons(&s->pad));
+            set_held_repeat(repeat);
             input(buttons);
             update_header_status(now, s->battery_service);
             request_game_files();

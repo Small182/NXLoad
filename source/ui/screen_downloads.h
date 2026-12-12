@@ -12,5 +12,7 @@ const char *downloads_a_word(void);
 bool downloads_failed(void);
 /* R5b: other sources that list the failed item's file (0: A retries). */
 size_t downloads_other_sources(void);
+/* DEF-31: the screen-off picture, a small drifting progress card on black. */
+void draw_screen_off(void);
 
 #endif

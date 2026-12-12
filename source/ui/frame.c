@@ -214,6 +214,7 @@ void draw(void) {
                                theme_oled.background.b, theme_oled.background.a);
         SDL_RenderClear(app.renderer);
         layout_box("screen", 0, 0, 1280, 720);
+        draw_screen_off();
         present();
         return;
     }

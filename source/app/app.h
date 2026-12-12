@@ -52,7 +52,6 @@
 #define UPDATE_SPINNER_FRAME_MS 75
 
 typedef enum { LIBRARY, GAME, DOWNLOADS } Screen;
-typedef enum { BACKLIGHT_UNCHANGED, BACKLIGHT_APPLET, BACKLIGHT_LBL } BacklightControl;
 typedef enum { SLEEP_UNCHANGED, SLEEP_APPLET, SLEEP_MEDIA } SleepControl;
 /* R6 Settings (design README §2.10): four tabs, L/R between them; the rows
  * of each tab are in ui/input_settings.c. install_default and delete_nsp
@@ -152,7 +151,6 @@ typedef struct {
     size_t game_count, genre_count, game_index, file_index, saved_count, saved_index;
     int grid_scroll, file_scroll;
     bool favorites_open, dimmed;
-    BacklightControl backlight;
     SleepControl sleep_control;
     char (*favorites)[CATALOG_TEXT];
     size_t favorites_count;

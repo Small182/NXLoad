@@ -198,6 +198,95 @@ static void draw_stages(int x, int middle, SDL_Color current_ink) {
     }
 }
 
+/* The row's format alone, «NSP» or empty (row_marks without the kind). */
+static const char *row_format_text(const DownloadRequest *row, const FileName *name) {
+    switch (row->format) {
+    case QUEUE_FORMAT_NSP: return "NSP";
+    case QUEUE_FORMAT_XCI: return "XCI";
+    case QUEUE_FORMAT_NSZ: return "NSZ";
+    default: return name->format;
+    }
+}
+
+/* DEF-31, spec v2 line 185: the screen-off picture. Black, and on it a small
+ * card in low ink that moves every 30 s so no pixel stays lit for long: the
+ * title, kind and percent, a bar in the download colour, speed and time left
+ * when known, the queued count. With nothing running, one status line. The
+ * spot comes from the frame clock (desktop shots stay the same on every run)
+ * and keeps the card on the column grid inside the content zone. */
+#define OFF_W 384
+#define OFF_H 168
+
+static void screen_off_spot(int height, int *x, int *y) {
+    uint64_t spot = SDL_GetTicks64() / 30000;
+    *x = 40 + (int)(spot * 5 % 9) * 102;
+    *y = CONTENT_TOP + (int)(spot * 3 % 7) * ((CONTENT_BOTTOM - CONTENT_TOP - height) / 6);
+}
+
+void draw_screen_off(void) {
+    const Theme *ink = &theme_oled;
+    bool running = app.download_busy && !app.download_paused;
+    int x, y;
+    if (!running) {
+        char status[96];
+        snprintf(status, sizeof(status), "%s",
+                 tr(downloads_failed() ? "Не вдалося" : app.download_paused ? "На паузі" : "Завантажень немає"));
+        if (app.queue_count) {
+            char queued[48];
+            snprintf(queued, sizeof(queued), tr("%zu у черзі"), app.queue_count);
+            snprintf(status + strlen(status), sizeof(status) - strlen(status), " · %s", queued);
+        }
+        screen_off_spot(TTF_FontHeight(app.small) + 2 * LAYOUT_INSET_CARD, &x, &y);
+        layout_box("card", x, y, OFF_W, TTF_FontHeight(app.small) + 2 * LAYOUT_INSET_CARD);
+        text(app.small, status, x + LAYOUT_INSET_CARD, y + LAYOUT_INSET_CARD, OFF_W - 2 * LAYOUT_INSET_CARD, ink->text2);
+        return;
+    }
+    screen_off_spot(OFF_H, &x, &y);
+    layout_box("card", x, y, OFF_W, OFF_H);
+    const int left = x + LAYOUT_INSET_CARD, width = OFF_W - 2 * LAYOUT_INSET_CARD, small = TTF_FontHeight(app.small);
+    char title[160] = "Оновлення NXLoad", line[128] = "", piece[64];
+    if (!app.active_transfer.app_update) {
+        FileName name;
+        row_format(&app.active_transfer, &name);
+        row_title(&app.active_transfer, &name, title, sizeof(title));
+        /* The kind once: the title has it when it names the game. */
+        int kind = row_kind(&app.active_transfer, &name);
+        if (app.active_transfer.game_title[0] && kind >= FILE_KIND_BASE && kind <= FILE_KIND_DLC)
+            snprintf(line, sizeof(line), "%s", row_format_text(&app.active_transfer, &name));
+        else
+            row_marks(&app.active_transfer, &name, line, sizeof(line));
+    }
+    int top = y + LAYOUT_INSET_CARD;
+    text(app.normal, title, left, top, width, ink->text2);
+    top += TTF_FontHeight(app.normal) + 8;
+    uint64_t have = atomic_load(&app.download.received), total = atomic_load(&app.download.total);
+    if (total) {
+        format_percent(piece, sizeof(piece), SDL_min(100.0, 100.0 * have / total));
+        snprintf(line + strlen(line), sizeof(line) - strlen(line), "%s%s", line[0] ? " · " : "", piece);
+    }
+    text(app.small, line, left, top, width, ink->text2);
+    top += small + 12;
+    rect(left, top, width, 6, ink->track);
+    if (total) rect(left, top, (int)(width * SDL_min(1.0, (double)have / total)), 6, ink->download);
+    top += 6 + 12;
+    line[0] = '\0';
+    unsigned stage = transfer_stage();
+    if (app.speed > 0 && app.speed_stage == stage) {
+        format_speed(line, sizeof(line), app.speed);
+        if (total && have < total) {
+            char eta[48];
+            format_eta(eta, sizeof(eta), (uint64_t)SDL_min(359999.0, (total - have) / app.speed + 0.99));
+            snprintf(piece, sizeof(piece), tr("Залишилось %s"), eta);
+            snprintf(line + strlen(line), sizeof(line) - strlen(line), " · %s", piece);
+        }
+    }
+    if (app.queue_count) {
+        snprintf(piece, sizeof(piece), tr("%zu у черзі"), app.queue_count);
+        snprintf(line + strlen(line), sizeof(line) - strlen(line), "%s%s", line[0] ? " · " : "", piece);
+    }
+    text(app.small, line, left, top, width, ink->text2);
+}
+
 /* The grey line under the bar: «42 % · 1,8 з 4,2 ГБ · 6,4 МБ/с · DLArchive · NSP»,
  * «Залишилось ≈ 6 хв» on the right while the speed is known. */
 static void draw_progress_line(int x, int y, int right, unsigned stage, bool copying) {

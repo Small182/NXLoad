@@ -377,7 +377,6 @@ static void run(Session *s) {
         }
         wake_download_screen();
         appletUnhook(&lifecycle_hook);
-        if (app.backlight == BACKLIGHT_LBL) lblExit();
     } else {
         SDL_Quit();
         consoleInit(NULL);

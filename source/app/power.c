@@ -4,37 +4,16 @@
 #include "app/transfer_state.h"
 #include "platform/log.h"
 
+/* DEF-31: the screen goes black with a drifting card (ui/screen_downloads.c);
+ * the backlight stays on and its brightness is left as it is. */
 void darken_download_screen(void) {
     app.dimmed = true;
     log_info("screen off");
-    if (appletGetOperationMode() != AppletOperationMode_Handheld ||
-        appletGetFocusState() != AppletFocusState_InFocus) return;
-    if (R_SUCCEEDED(appletSetLcdBacklightOffEnabled(true))) {
-        app.backlight = BACKLIGHT_APPLET;
-        return;
-    }
-    if (R_FAILED(lblInitialize())) return;
-    LblBacklightSwitchStatus status;
-    if (R_SUCCEEDED(lblGetBacklightSwitchStatus(&status)) &&
-        (status == LblBacklightSwitchStatus_Enabled || status == LblBacklightSwitchStatus_Enabling) &&
-        R_SUCCEEDED(lblSwitchBacklightOff(0))) {
-        app.backlight = BACKLIGHT_LBL;
-    } else {
-        lblExit();
-    }
 }
 
-bool wake_download_screen(void) {
-    if (app.backlight == BACKLIGHT_APPLET && R_FAILED(appletSetLcdBacklightOffEnabled(false)))
-        return false;
-    if (app.backlight == BACKLIGHT_LBL) {
-        if (R_FAILED(lblSwitchBacklightOn(0))) return false;
-        lblExit();
-    }
-    app.backlight = BACKLIGHT_UNCHANGED;
+void wake_download_screen(void) {
+    if (app.dimmed) log_info("screen on");
     app.dimmed = false;
-    log_info("screen on");
-    return true;
 }
 
 void keep_console_awake(bool enabled) {

@@ -15,6 +15,7 @@
 #include "ui/dialog.h"
 #include "ui/draw.h"
 #include "ui/hints.h"
+#include "ui/layout.h"
 #include "ui/parts.h"
 #include "ui/screen_downloads.h"
 #include "ui/screen_library.h"
@@ -36,13 +37,17 @@ void update_header_status(uint64_t now, bool battery_service) {
     app.sd_capacity = app.sd_known ? (uint64_t)capacity : 0;
 }
 
-/* R7 header (board 01): a band 0–72 with a 2 px line at 72. Left: the screen
- * name (30) and a grey counter (20), or on the catalogue a banner in place of
- * the counter. Right, left to right: the downloads pill, SD, the update dot,
+/* R7 header (board 01) in Hub's chrome (TOK-1 §5.3): a band 0–86 with a
+ * 1 px line at 86 (x 30–1250). Left: the screen name (28, baseline 70) and a
+ * grey counter (20) on the same baseline, or on the catalogue a banner in
+ * place of the counter. Right, left to right: the downloads pill, SD, the update dot,
  * the clock, the battery. Nothing here takes focus or reacts to a button:
  * ZR, + and B do what the gear, «Пошук» and «‹ Назад» did. No frame depends
  * on ticks: the pill does not blink. */
-#define MIDDLE 35
+/* The centre of the title's capitals: icons, the pill and the banner capsule
+ * sit on it; words sit on the title's baseline. */
+#define MIDDLE (TITLE_BASELINE - 10)
+#define ON_BASELINE(font) (TITLE_BASELINE - TTF_FontAscent(font))
 #define RIGHT_END 1240
 #define GAP 24
 #define PILL_H 44
@@ -169,34 +174,34 @@ static void draw_title(int room_right) {
     if (settings) snprintf(counter, sizeof(counter), "NXLoad %s", NXLOAD_VERSION);
     else if (!library) snprintf(counter, sizeof(counter), "%s", NXLOAD_VERSION);
     else if (app.game_count) snprintf(counter, sizeof(counter), "%zu / %zu", app.game_index + 1, app.game_count);
-    const int title_h = TTF_FontHeight(dialog_title_font), body_h = TTF_FontHeight(dialog_body_font);
+    const int body_h = TTF_FontHeight(app.normal);
     name = tr(name);
-    int name_w = width_of(dialog_title_font, name);
-    text(dialog_title_font, name, 40, MIDDLE - title_h / 2, name_w + 4, theme.text);
-    int x = 40 + name_w + 16;
+    int name_w = width_of(app.large, name);
+    text(app.large, name, TITLE_X, ON_BASELINE(app.large), name_w + 4, theme.text);
+    int x = TITLE_X + name_w + 16;
     char banner[256];
     SDL_Color ink;
     if (library && library_banner(banner, sizeof(banner), &ink)) {
         /* The capsule when it fits; beside a busy pill the plain words, then
          * the small font, so «NSRoms не відповідає» stays whole. */
-        int room = room_right - x, body_w = width_of(dialog_body_font, banner);
+        int room = room_right - x, body_w = width_of(app.normal, banner);
         if (body_w + 32 <= room) {
             round_rect(x, MIDDLE - 18, body_w + 32, 36, 18, theme.surface);
-            text(dialog_body_font, banner, x + 16, MIDDLE - body_h / 2, body_w + 4, ink);
+            text(app.normal, banner, x + 16, MIDDLE - body_h / 2, body_w + 4, ink);
         } else if (body_w <= room) {
-            text(dialog_body_font, banner, x, MIDDLE - body_h / 2 + 3, room, ink);
+            text(app.normal, banner, x, ON_BASELINE(app.normal), room, ink);
         } else if (room > 48) {
-            text(app.small, banner, x, MIDDLE - TTF_FontHeight(app.small) / 2 + 3, room, ink);
+            text(app.small, banner, x, ON_BASELINE(app.small), room, ink);
         }
         return;
     }
-    if (counter[0]) text(dialog_body_font, counter, x, MIDDLE - body_h / 2 + 3, room_right - x, theme.text2);
+    if (counter[0]) text(app.normal, counter, x, ON_BASELINE(app.normal), room_right - x, theme.text2);
 }
 
 void draw_header(void) {
-    rect(40, 72, RIGHT_END - 40, 2, theme.line);
+    rect(LINE_LEFT, HEADER_LINE_Y, LINE_WIDTH, 1, theme.line);
     int right = RIGHT_END;
-    const int normal = TTF_FontHeight(app.normal), text_y = MIDDLE - normal / 2;
+    const int text_y = ON_BASELINE(app.normal);
     char label[48];
     if (app.battery_percent >= 0) {
         format_percent(label, sizeof(label), app.battery_percent);

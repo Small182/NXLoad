@@ -6,6 +6,8 @@
 
 #include "language.h"
 #include "ui/draw.h"
+#include "ui/layout.h"
+#include "ui/parts.h"
 
 /* Controller legends share one visual vocabulary throughout NXLoad:
  * face buttons are round, shoulder/system buttons are boxed, D-pad inputs
@@ -372,8 +374,77 @@ void hide_help_footer(bool hidden) {
     footer_hidden = hidden;
 }
 
+/* TOK-1 §5.3: Hub's footer row. Hints sit right-aligned against x 1220 in
+ * Hub's order, from the right: A, B, X, Y, ZR + Y, R3, L3, R, L, ZR, ZL, +,
+ * −, arrows (our «ZR + X» takes the ZR + Y place, «L / R» the R place). The
+ * words are app.normal with their baseline at 683, the glyph is centred on
+ * them, 8 px from glyph to words and 16 px between hints. */
+static int footer_rank(const char *key) {
+    static const char *const order[] = {
+        "A", "B", "X", "Y", "ZR + X", "R3", "L3", "L / R", "R", "L", "ZR", "ZL", "+", "−", "-",
+    };
+    for (size_t i = 0; i < sizeof(order) / sizeof(order[0]); ++i)
+        if (!strcmp(order[i], key)) return (int)i;
+    return (int)(sizeof(order) / sizeof(order[0])); /* the arrows */
+}
+
+static void draw_footer_row(const char *message) {
+    char translated[1024];
+    snprintf(translated, sizeof(translated), "%s", tr(message));
+    char *fields[28] = {0};
+    size_t field_count = 0;
+    char *p = translated;
+    while (*p && field_count < sizeof(fields) / sizeof(fields[0])) {
+        while (*p == ' ') ++p;
+        if (!*p) break;
+        fields[field_count++] = p;
+        while (*p) {
+            if (p[0] == ' ' && p[1] == ' ') {
+                *p++ = '\0';
+                while (*p == ' ') ++p;
+                break;
+            }
+            ++p;
+        }
+    }
+    TTF_Font *font = app.normal;
+    const int height = FOOTER_GLYPH, baseline = FOOTER_TEXT_Y, top = baseline - TTF_FontAscent(font);
+    /* The glyph's centre on the middle of the words' capitals. */
+    const int glyph_y = baseline - TTF_FontAscent(font) * 7 / 20 - height / 2;
+    if (!field_count || field_count % 2) {
+        right_text(font, message, LINE_LEFT, top, FOOTER_RIGHT - LINE_LEFT, theme.text2);
+        return;
+    }
+    size_t count = field_count / 2, order[14];
+    if (count > sizeof(order) / sizeof(order[0])) count = sizeof(order) / sizeof(order[0]);
+    for (size_t i = 0; i < count; ++i) {
+        if (!hint_key(fields[2 * i])) {
+            right_text(font, message, LINE_LEFT, top, FOOTER_RIGHT - LINE_LEFT, theme.text2);
+            return;
+        }
+        /* A stable insertion sort by Hub's rank. */
+        size_t j = i;
+        while (j && footer_rank(fields[2 * order[j - 1]]) > footer_rank(fields[2 * i])) {
+            order[j] = order[j - 1];
+            --j;
+        }
+        order[j] = i;
+    }
+    int right = FOOTER_RIGHT;
+    for (size_t n = 0; n < count; ++n) {
+        const char *key = fields[2 * order[n]], *label = fields[2 * order[n] + 1];
+        int words = width_of(font, label), badge = hint_badge_width(key, height);
+        if (right - words - FOOTER_GLYPH_GAP - badge < LINE_LEFT) break;
+        text(font, label, right - words, top, words + 2, theme.text2);
+        right -= words + FOOTER_GLYPH_GAP + badge;
+        hint_badge(key, right, glyph_y, height, theme.text2);
+        right -= FOOTER_HINT_GAP;
+    }
+}
+
 void draw_help_footer(const char *message) {
     if (footer_hidden) return;
     // Keep the footer clean: badges sit directly on the screen, no extra panel.
-    draw_control_hints(app.small, message, 36, 662, 1208, theme.text2, false);
+    rect(LINE_LEFT, FOOTER_LINE_Y, LINE_WIDTH, 1, theme.line);
+    draw_footer_row(message);
 }

@@ -8,6 +8,7 @@
 #include "ui/draw.h"
 #include "ui/hints.h"
 #include "ui/input.h"
+#include "ui/layout.h"
 
 enum { FOCUS_BACK = 0, FOCUS_ACTION = 1, FOCUS_DEFAULT = -1 };
 
@@ -125,8 +126,8 @@ static void draw_button(const char *label, int x, int y, int w, bool focused,
                         bool disabled, double progress) {
     /* README §3.1: the focused button is raised with the ring; holding A fills
      * an accent bar under the label, never behind it (text on accent fails). */
-    round_rect(x, y, w, BUTTON_H, 12, focused ? theme.surface2 : theme.surface);
-    if (focused) focus_ring(x, y, w, BUTTON_H, 12);
+    round_rect(x, y, w, BUTTON_H, CORNER, focused ? theme.surface2 : theme.surface);
+    if (focused) focus_ring(x, y, w, BUTTON_H, CORNER);
     if (progress > 0) {
         int fill = (int)((w - 24) * SDL_min(1.0, progress));
         rect(x + 12, y + BUTTON_H - 10, fill, 4, theme.accent);
@@ -151,8 +152,8 @@ void dialog_draw(const Dialog *dialog) {
                  (dialog->row_count ? 16 + (int)dialog->row_count * ROW_H : 0) +
                  (dialog->status ? 12 + LINE_H : 0) + 28 + BUTTON_H + PAD;
     int y = (720 - height) / 2;
-    round_rect(PANEL_X, y, PANEL_W, height, 16, theme.surface);
-    ring(PANEL_X, y, PANEL_W, height, 16, 2, theme.line);
+    round_rect(PANEL_X, y, PANEL_W, height, CORNER, theme.surface);
+    ring(PANEL_X, y, PANEL_W, height, CORNER, 2, theme.line);
     int x = PANEL_X + PAD, width = PANEL_W - 2 * PAD;
     y += PAD;
     text(dialog_title_font, dialog->title, x, y, width, theme.text);
@@ -167,8 +168,8 @@ void dialog_draw(const Dialog *dialog) {
             /* In an ordinary dialog A takes the row: the focus. Otherwise A
              * takes a button and the row is the selected value: a bar only. */
             if (on && ordinary) {
-                round_rect(x, y + 4, width, ROW_H - 8, 10, theme.surface2);
-                focus_ring(x, y + 4, width, ROW_H - 8, 10);
+                round_rect(x, y + 4, width, ROW_H - 8, CORNER, theme.surface2);
+                focus_ring(x, y + 4, width, ROW_H - 8, CORNER);
             } else if (on) {
                 rect(x, y + 14, 4, ROW_H - 28, theme.accent);
             }

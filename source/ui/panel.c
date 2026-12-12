@@ -27,6 +27,7 @@
 #include "ui/parts.h"
 #include "ui/screen_downloads.h"
 #include "ui/toast.h"
+#include "ui/layout.h"
 
 /* Design §2.6, only the actions the app already has, and every action the
  * screen's footer offers for the focused item. Left out (R3 report):
@@ -350,8 +351,8 @@ void draw_panel(void) {
             continue;
         }
         if (i == focus) {
-            round_rect(x - 8, y + 4, width + 16, ROW - 8, 10, theme.surface2);
-            focus_ring(x - 8, y + 4, width + 16, ROW - 8, 10);
+            round_rect(x - 8, y + 4, width + 16, ROW - 8, CORNER, theme.surface2);
+            focus_ring(x - 8, y + 4, width + 16, ROW - 8, CORNER);
         }
         const char *key = glyph(list[i]);
         int keys = key ? hint_glyph_width(key) : 0;

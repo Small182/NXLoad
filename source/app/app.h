@@ -69,7 +69,7 @@ typedef enum {
 
 /* R7 catalogue (board 01): the tab row under the header line (y 72), the
  * chip row, then the 6×2 grid of 180 px tiles on a 204 px step. */
-#define TAB_Y 88
+#define TAB_Y 97
 #define TAB_HEIGHT 41
 #define TAB_GAP 4
 #define CHIP_Y 152

@@ -23,14 +23,15 @@
 #include "app/view.h"
 #include "app/transfer_state.h"
 #include "ui/input_game.h"
+#include "ui/layout.h"
 
 /* R5 (design README §2.4): one page, no tabs. A strip with the game, three
  * source cards with the same Base / Update / DLC slots, the files of the
  * active card, «Твій набір» on the right, and the L3 layer «Опис і медіа». */
 
 enum {
-    STRIP_Y = 84, CARD_Y = 204, CARD_W = 384, CARD_H = 152,
-    FILES_X = 40, FILES_Y = 372, FILES_W = 808, ROW_H = 64, ROW_STEP = 70, ROWS_SHOWN = 4,
+    STRIP_Y = CONTENT_TOP, CARD_Y = 211, CARD_W = 384, CARD_H = 146,
+    FILES_X = 40, FILES_Y = 367, FILES_W = 808, ROW_H = 64, ROW_STEP = 68, ROWS_SHOWN = 4,
     SET_X = 872, SET_W = 368, ZONE_H = 268,
 };
 static const int card_x[CATALOG_SOURCE_COUNT] = {40, 448, 856};
@@ -282,7 +283,7 @@ static void row_name(const GameFile *file, enum file_kind kind, const FileName *
 static void draw_file_row(const GameRow *r, const GameCard *card, int y, bool focused) {
     const GameDetails *details = &app.details[r->source];
     rect(FILES_X, y, FILES_W, ROW_H, theme.surface);
-    if (focused) focus_ring(FILES_X, y, FILES_W, ROW_H, 8);
+    if (focused) focus_ring(FILES_X, y, FILES_W, ROW_H, CORNER);
     char name[CATALOG_TEXT + 32], detail[96], size[40];
     bool marked;
     int queued = 0;
@@ -365,7 +366,7 @@ static void draw_files(const GameCard *cards, const GameRow *rows, size_t count)
         text(app.normal, line, FILES_X + 24, FILES_Y + 24, FILES_W - 48, theme.text);
         end_text(app.small, app.file_errors[source], FILES_X + 24, FILES_Y + 62, FILES_W - 48, theme.text2);
         rect(FILES_X + 24, FILES_Y + 110, 220, 52, theme.surface2);
-        focus_ring(FILES_X + 24, FILES_Y + 110, 220, 52, 8);
+        focus_ring(FILES_X + 24, FILES_Y + 110, 220, 52, CORNER);
         draw_control_hints(app.normal, "A  Повторити", FILES_X + 44, FILES_Y + 121, 190, theme.text, false);
         break;
     case GAME_CARD_LOADING:
@@ -473,8 +474,8 @@ static void draw_page_footer(const GameCard *cards) {
 /* The L3 layer «Опис і медіа»: the description and a strip of frames and trailers. */
 static void draw_layer(void) {
     scrim();
-    const int x = 80, y = 84, w = 1120, h = 556;
-    round_rect(x, y, w, h, 12, theme.surface);
+    const int x = 80, y = CONTENT_TOP, w = 1120, h = CONTENT_BOTTOM - CONTENT_TOP;
+    round_rect(x, y, w, h, CORNER, theme.surface);
     text(app.large, "Опис і медіа", x + 32, y + 18, w - 64, theme.text);
     if (app.description) {
         int width, height;
@@ -514,7 +515,7 @@ static void draw_layer(void) {
                 snprintf(label, sizeof(label), tr("▶ Трейлер %zu"), i - app.gallery.count + 1);
                 centered_text(app.normal, label, tx, strip_y + 52, tile_w, theme.text);
             }
-            if (i == app.game_layer_index) focus_ring(tx, strip_y, tile_w, tile_h, 8);
+            if (i == app.game_layer_index) focus_ring(tx, strip_y, tile_w, tile_h, CORNER);
         }
         char count[32];
         snprintf(count, sizeof(count), "%zu / %zu", app.game_layer_index + 1, media);

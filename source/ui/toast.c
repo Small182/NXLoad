@@ -8,11 +8,12 @@
 #include "ui/dialog.h"
 #include "ui/draw.h"
 #include "ui/hints.h"
+#include "ui/layout.h"
 
 #define TOAST_CHARS 48
 #define HEIGHT 48
 #define GAP 8
-#define BOTTOM 642
+#define BOTTOM CONTENT_BOTTOM
 #define PAD 14
 #define ICON 24
 #define MIN_WIDTH 320
@@ -147,7 +148,7 @@ void toast_draw(int right) {
         const Toast *t = &stack[i];
         int width = toast_width(t);
         int y = BOTTOM - HEIGHT - (int)(count - 1 - i) * (HEIGHT + GAP), x = right - width;
-        round_rect(x, y, width, HEIGHT, 10, theme.surface2);
+        round_rect(x, y, width, HEIGHT, CORNER, theme.surface2);
         icon(t->kind, x + PAD + ICON / 2, y + HEIGHT / 2);
         int after = right - PAD;
         if (key_shown(t)) {

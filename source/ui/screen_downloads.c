@@ -16,6 +16,7 @@
 #include "ui/hints.h"
 #include "ui/toast.h"
 #include "ui/widgets.h"
+#include "ui/layout.h"
 #include "ui/parts.h"
 
 /* «Завантаження» (design README §2.7, boards 06, 07, 09): one tab at a time,
@@ -24,12 +25,12 @@
 
 #define LEFT 40
 #define WIDTH 1200
-#define TABS_Y 93
-#define CARD_Y 144
+#define TABS_Y CONTENT_TOP
+#define CARD_Y 148
 #define CARD_H 196
-#define ROW_H 64
-#define ROW_PITCH 70
-#define SAVED_TOP 214
+#define ROW_H LIST_ROW_H
+#define ROW_PITCH LIST_ROW_PITCH
+#define SAVED_TOP 206
 #define SAVED_ROWS 6
 #define BAR_X 140
 #define BAR_W 680
@@ -149,7 +150,7 @@ static int card_action_width(const char *word) {
 static void draw_card_action(int right, int y, const char *word, SDL_Color fill) {
     const char *label = tr(word);
     int glyph = hint_glyph_width("A"), width = card_action_width(word);
-    round_rect(right - width, y, width, 60, 10, fill);
+    round_rect(right - width, y, width, 60, CORNER, fill);
     draw_hint_glyph("A", right - width + 24 + glyph, y + 15, theme.text);
     text(app.normal, label, right - width + 24 + glyph + 12, y + 30 - TTF_FontHeight(app.normal) / 2,
          width_of(app.normal, label) + 2, theme.text);
@@ -247,9 +248,9 @@ static void draw_progress_line(int x, int y, int right, unsigned stage, bool cop
 static void draw_now(void) {
     bool failed = downloads_failed(), focused = app.queue_focus && now_focused();
     SDL_Color fill = mix(focused ? theme.surface2 : theme.surface, theme.error, failed ? 12 : 0);
-    round_rect(LEFT, CARD_Y, WIDTH, CARD_H, 12, fill);
-    if (failed) ring(LEFT, CARD_Y, WIDTH, CARD_H, 12, 1, theme.error);
-    if (focused) focus_ring(LEFT, CARD_Y, WIDTH, CARD_H, 12);
+    round_rect(LEFT, CARD_Y, WIDTH, CARD_H, CORNER, fill);
+    if (failed) ring(LEFT, CARD_Y, WIDTH, CARD_H, CORNER, 1, theme.error);
+    if (focused) focus_ring(LEFT, CARD_Y, WIDTH, CARD_H, CORNER);
     /* Accent and error text only on background or surface; the raised card takes text. */
     SDL_Color strong = focused ? theme.text : theme.accent, alarm = focused ? theme.text : theme.error;
     const int x = LEFT + 28, right = LEFT + WIDTH - 28, small = TTF_FontHeight(app.small);
@@ -329,8 +330,8 @@ static void draw_now(void) {
 
 static void draw_queue_row(size_t i, int y, size_t number, bool focused) {
     const DownloadRequest *row = &app.queue[i];
-    round_rect(LEFT, y, WIDTH, ROW_H, 10, focused ? theme.surface2 : theme.surface);
-    if (focused) focus_ring(LEFT, y, WIDTH, ROW_H, 10);
+    round_rect(LEFT, y, WIDTH, ROW_H, CORNER, focused ? theme.surface2 : theme.surface);
+    if (focused) focus_ring(LEFT, y, WIDTH, ROW_H, CORNER);
     int middle = y + ROW_H / 2, x = LEFT + 20;
     mark_box(x, middle, queue_row_marked(i));
     char label[24];
@@ -422,8 +423,8 @@ static void draw_sd_bar(uint64_t saved_bytes) {
 
 static void draw_saved_row(size_t i, int y, int width, bool focused) {
     const SavedFile *file = &app.saved[i];
-    round_rect(LEFT, y, width, ROW_H, 10, focused ? theme.surface2 : theme.surface);
-    if (focused) focus_ring(LEFT, y, width, ROW_H, 10);
+    round_rect(LEFT, y, width, ROW_H, CORNER, focused ? theme.surface2 : theme.surface);
+    if (focused) focus_ring(LEFT, y, width, ROW_H, CORNER);
     int middle = y + ROW_H / 2, x = LEFT + 20;
     mark_box(x, middle, saved_file_marked(i));
     x += 44;

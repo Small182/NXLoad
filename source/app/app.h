@@ -22,11 +22,11 @@
 #define GRID_COLUMNS 6
 #define GRID_ROWS 2
 #define GRID_X 40
-#define GRID_Y 159
-#define GRID_STEP_X 202
-#define GRID_STEP_Y 219
-#define GRID_WIDTH 190
-#define GRID_HEIGHT 190
+#define GRID_Y 208
+#define GRID_STEP_X 204
+#define GRID_STEP_Y 204
+#define GRID_WIDTH 180
+#define GRID_HEIGHT 180
 #define GRID_VIEW_TOP (GRID_Y - 6)
 #define GRID_VIEW_BOTTOM (GRID_Y + (GRID_ROWS - 1) * GRID_STEP_Y + GRID_HEIGHT + 6)
 #define FILE_ROWS 5
@@ -67,22 +67,13 @@ typedef enum {
 } SettingsTab;
 #define SETTINGS_TAB_ROWS 5
 
-#define TAB_Y 96
+/* R7 catalogue (board 01): the tab row under the header line (y 72), the
+ * chip row, then the 6×2 grid of 180 px tiles on a 204 px step. */
+#define TAB_Y 88
 #define TAB_HEIGHT 41
-#define TOP_Y 21
-#define TOP_HEIGHT 53
-#define TOP_ICON_Y 34
-#define TOP_END 1240
-#define BATTERY_WIDTH 36
-#define SETTINGS_END (TOP_END - BATTERY_WIDTH)
-#define SETTINGS_X (SETTINGS_END - 65)
-#define DOWNLOADS_X (SETTINGS_X - 67)
-#define HEADER_ACTION_X (DOWNLOADS_X - 132)
-#define HEADER_ACTION_WIDTH (DOWNLOADS_X - HEADER_ACTION_X - 8)
-#define COMPACT_BACK_X (SETTINGS_X - 120)
-#define COMPACT_BACK_WIDTH 112
-#define SD_STATUS_WIDTH 240
-#define SD_STATUS_GAP 50
+#define TAB_GAP 4
+#define CHIP_Y 152
+#define CHIP_HEIGHT 36
 typedef enum { SORT_RATING, SORT_NAME, SORT_RELEASE, SORT_ADDED, SORT_COUNT } SortMode;
 
 enum { WORKER_PRIORITY = 0x2c, STORAGE_WORKER_PRIORITY = 0x30 };
@@ -90,12 +81,9 @@ enum { WORKER_PRIORITY = 0x2c, STORAGE_WORKER_PRIORITY = 0x30 };
 static const char *const sort_names[] = {
     "За рейтингом", "За алфавітом", "За датою виходу", "За новизною"
 };
-static const char *const genre_names[] = {
-    "Усі жанри", "Екшн", "Пригоди", "Аркада", "Настільні", "Освітні", "Файтинг",
-    "Шутер від першої особи", "Музика", "Для вечірок", "Платформер", "Головоломки",
-    "Гонки", "RPG", "Шутер", "Симуляція", "Спорт", "Стратегії", "Інше", "Порти",
-};
-#define GENRE_COUNT (sizeof(genre_names) / sizeof(genre_names[0]))
+/* One definition, in app/view.c (R7). */
+#define GENRE_COUNT 20
+extern const char *const genre_names[GENRE_COUNT];
 #define PORTS_GENRE (GENRE_COUNT - 1)
 static const size_t genre_tabs[] = {0, 1, 2, 13, 11, 12, 17, FAVORITES_TAB};
 static const int tab_widths[] = {96, 122, 137, 104, 178, 125, 145, 169};

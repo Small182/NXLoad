@@ -82,8 +82,8 @@ size_t current_genre_tab(void) {
 }
 
 int tab_left(size_t tab) {
-    int left = 40;
-    for (size_t i = 0; i < tab; ++i) left += tab_widths[i] + 12;
+    int left = 40 + hint_glyph_width("L") + 10;
+    for (size_t i = 0; i < tab; ++i) left += tab_widths[i] + TAB_GAP;
     return left;
 }
 

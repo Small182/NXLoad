@@ -9,6 +9,12 @@
 #include "app/favorites.h"
 #include "app/grid.h"
 
+const char *const genre_names[GENRE_COUNT] = {
+    "Усі жанри", "Екшн", "Пригоди", "Аркада", "Настільні", "Освітні", "Файтинг",
+    "Шутер від першої особи", "Музика", "Для вечірок", "Платформер", "Головоломки",
+    "Гонки", "RPG", "Шутер", "Симуляція", "Спорт", "Стратегії", "Інше", "Порти",
+};
+
 const char *source_name(CatalogSource source) {
     static const char *const names[CATALOG_SOURCE_COUNT] = {"NSRoms", "ROMsHQ", "ROMsNS"};
     return names[source];

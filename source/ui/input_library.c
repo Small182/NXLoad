@@ -13,6 +13,8 @@
 #include "ui/screen_library.h"
 #include "ui/input_settings.h"
 #include "ui/input_dialogs.h"
+#include "language.h"
+#include "ui/toast.h"
 
 static void select_genre(size_t genre) {
     app.favorites_open = genre == FAVORITES_TAB;
@@ -166,8 +168,12 @@ void input_library(u64 buttons) {
         char keep[CATALOG_URL];
         strcpy(keep, entry_game(entry)->page);
         if (set_favorite(entry_title(entry))) {
+            char key[CATALOG_TEXT];
+            make_favorite_key(key, entry_title(entry));
+            bool added = favorite_index(key) < app.favorites_count;
             if (app.favorites_open) rebuild_view(keep);
             app.notice[0] = 0;
+            toast_show(TOAST_SUCCESS, tr(added ? "Додано у вибране" : "Прибрано з вибраного"), NULL, NULL);
         } else strcpy(app.notice, "Не вдалося зберегти «Вибране»");
         return;
     }

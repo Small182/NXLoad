@@ -127,7 +127,7 @@ static const char *pause_label(void) {
 
 /* A newer NXLoad is known (a check found it and it was put aside with B),
  * and it is neither offered, queued, downloading nor waiting to install. */
-static bool update_known(void) {
+bool update_known(void) {
     if (!app.update_check.build.id[0] || app.update_offered || app.update_checking || update_in_progress() ||
         app.active_transfer.app_update)
         return false;

@@ -14,5 +14,8 @@ void panel_close(void);
 /* The layer LAYER_PANEL: ↑/↓ move, A does the focused item, B or «+» closes. */
 void input_panel(u64 buttons);
 void draw_panel(void);
+/* A newer NXLoad is known and put aside: the header dot, the catalogue
+ * banner and the panel item «Оновити NXLoad». */
+bool update_known(void);
 
 #endif

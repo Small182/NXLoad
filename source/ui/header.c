@@ -4,10 +4,20 @@
 #include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #include "language.h"
 #include "app/app.h"
+#include "app/transfer_state.h"
+#include "app/units.h"
+#include "ui/panel.h"
+#include "platform/wall_clock.h"
+#include "ui/dialog.h"
 #include "ui/draw.h"
+#include "ui/hints.h"
+#include "ui/parts.h"
+#include "ui/screen_downloads.h"
+#include "ui/screen_library.h"
 
 void update_header_status(uint64_t now, bool battery_service) {
     if (now < app.header_status_at) return;
@@ -26,63 +36,193 @@ void update_header_status(uint64_t now, bool battery_service) {
     app.sd_capacity = app.sd_known ? (uint64_t)capacity : 0;
 }
 
-/* «SD: 118/256 ГБ»: whole decimal gigabytes (§3.5), the same width as before. */
+/* R7 header (board 01): a band 0–72 with a 2 px line at 72. Left: the screen
+ * name (30) and a grey counter (20), or on the catalogue a banner in place of
+ * the counter. Right, left to right: the downloads pill, SD, the update dot,
+ * the clock, the battery. Nothing here takes focus or reacts to a button:
+ * ZR, + and B do what the gear, «Пошук» and «‹ Назад» did. No frame depends
+ * on ticks: the pill does not blink. */
+#define MIDDLE 35
+#define RIGHT_END 1240
+#define GAP 24
+#define PILL_H 44
+#define PILL_EMPTY_W 80
+#define PILL_BUSY_W 300
+
+/* Whole decimal gigabytes (§3.5): «118 ГБ вільно», «SD —» when unknown. */
 static void sd_status(char *out, size_t size) {
     const uint64_t gigabyte = UINT64_C(1000000000);
     if (!app.sd_known) {
-        snprintf(out, size, "SD: —");
+        snprintf(out, size, "SD —");
         return;
     }
-    snprintf(out, size, "SD: %" PRIu64 "/%" PRIu64 " %s", app.sd_free / gigabyte,
-             (app.sd_capacity + gigabyte / 2) / gigabyte, tr("ГБ"));
+    snprintf(out, size, tr("%llu ГБ вільно"), (unsigned long long)(app.sd_free / gigabyte));
+}
+
+/* The battery, lying, as on the board: a body, a nub on the right, the
+ * charge as a bar inside. */
+static void battery_icon(int x, int middle, SDL_Color ink) {
+    const int w = 26, h = 14, y = middle - h / 2;
+    const int fill = (app.battery_percent * (w - 6) + 99) / 100;
+    rect(x, y, w, h, ink);
+    rect(x + 2, y + 2, w - 4, h - 4, theme.background);
+    rect(x + 3, y + 3, fill, h - 6, ink);
+    rect(x + w, y + 4, 3, h - 8, ink);
+}
+
+/* An SD card: a body with a cut top-right corner and three contacts. */
+static void sd_icon(int x, int middle, SDL_Color ink) {
+    const int w = 16, h = 20, y = middle - h / 2;
+    rect(x, y + 4, w, h - 4, ink);
+    rect(x, y, w - 5, 4, ink);
+    for (int i = 0; i < 4; ++i) rect(x + w - 5 + i, y + 4 - i - 1, 1, i + 1, ink);
+    rect(x + 2, y + 6, w - 4, h - 8, theme.background);
+    for (int i = 0; i < 3; ++i) rect(x + 3 + i * 4, y + 2, 2, 5, ink);
+}
+
+/* A down arrow over a tray: the downloads icon of the pill. */
+static void download_icon(int x, int middle, SDL_Color ink) {
+    const int top = middle - 11;
+    rect(x + 8, top, 4, 12, ink);
+    for (int i = 0; i < 7; ++i) rect(x + 3 + i, top + 8 + i, 14 - 2 * i, 2, ink);
+    rect(x, top + 17, 3, 6, ink);
+    rect(x + 17, top + 17, 3, 6, ink);
+    rect(x, top + 20, 20, 3, ink);
+}
+
+/* What the pill shows. Empty: nothing runs, nothing waits. */
+typedef struct {
+    bool busy;
+    char name[160];
+    char state[48];
+    SDL_Color ink;
+    double share; /* 0..1 of the bar; < 0: no bar fill */
+} Pill;
+
+static void pill_state(Pill *pill) {
+    memset(pill, 0, sizeof(*pill));
+    pill->share = -1;
+    bool now = app.download_busy || app.download_paused;
+    size_t total = (now ? 1 : 0) + app.queue_count;
+    if (!total) return;
+    pill->busy = true;
+    const DownloadRequest *first = now ? &app.active_transfer : &app.queue[0];
+    /* An NXLoad update is never shown as a game download. */
+    if (first->app_update) snprintf(pill->name, sizeof(pill->name), "%s", tr("Оновлення NXLoad"));
+    else snprintf(pill->name, sizeof(pill->name), "%s", first->game_title[0] ? first->game_title : first->name);
+    char head[24];
+    snprintf(head, sizeof(head), "1/%zu", total);
+    if (downloads_failed()) {
+        snprintf(pill->state, sizeof(pill->state), "%s · %s", head, tr("помилка"));
+        pill->ink = theme.error;
+        pill->share = 0;
+        return;
+    }
+    uint64_t have = atomic_load(&app.download.received), size = atomic_load(&app.download.total);
+    if (now && size) pill->share = SDL_min(1.0, (double)have / (double)size);
+    if (app.download_paused || !now) {
+        snprintf(pill->state, sizeof(pill->state), "%s · %s", head, tr("пауза"));
+        pill->ink = theme.text2;
+        if (!now) snprintf(pill->state, sizeof(pill->state), "%s", head);
+        return;
+    }
+    pill->ink = theme.accent;
+    if (pill->share >= 0) {
+        char percent[16];
+        format_percent(percent, sizeof(percent), pill->share * 100.0);
+        snprintf(pill->state, sizeof(pill->state), "%s · %s", head, percent);
+    } else {
+        snprintf(pill->state, sizeof(pill->state), "%s", head);
+    }
+}
+
+/* The downloads pill whose right edge is `right`; returns its left edge. */
+static int draw_pill(int right) {
+    Pill pill;
+    pill_state(&pill);
+    const int w = pill.busy ? PILL_BUSY_W : PILL_EMPTY_W, x = right - w, y = MIDDLE - PILL_H / 2;
+    round_rect(x, y, w, PILL_H, PILL_H / 2, theme.surface);
+    ring(x, y, w, PILL_H, PILL_H / 2, 1, theme.line);
+    const int pad = pill.busy ? 12 : 8;
+    int glyph = draw_hint_glyph("ZR", x + pad + hint_glyph_width("ZR"), MIDDLE - 15, theme.text2);
+    if (!pill.busy) {
+        download_icon(right - 8 - 20, MIDDLE, theme.text);
+        return x;
+    }
+    const int left = x + 12 + glyph + 10, inner_right = right - 18;
+    const int small = TTF_FontHeight(app.small), text_y = MIDDLE - 3 - small / 2;
+    int state_w = width_of(app.small, pill.state);
+    right_text(app.small, pill.state, inner_right - state_w, text_y, state_w + 2, pill.ink);
+    text(app.small, pill.name, left, text_y, inner_right - state_w - 10 - left, theme.text);
+    /* The 4 px bar under them, inside the capsule. */
+    const int bar_y = MIDDLE + 10, bar_w = inner_right - left;
+    rect(left, bar_y, bar_w, 4, theme.surface2);
+    if (pill.share > 0) rect(left, bar_y, (int)(bar_w * pill.share), 4, pill.ink);
+    return x;
+}
+
+/* The left side: the screen name and its counter (or the catalogue banner). */
+static void draw_title(int room_right) {
+    const bool settings = app.settings_open, library = app.screen == LIBRARY && !settings;
+    const char *name = settings ? "Налаштування" : library ? "Каталог" : "NXLoad";
+    char counter[48] = "";
+    if (settings) snprintf(counter, sizeof(counter), "NXLoad %s", NXLOAD_VERSION);
+    else if (!library) snprintf(counter, sizeof(counter), "%s", NXLOAD_VERSION);
+    else if (app.game_count) snprintf(counter, sizeof(counter), "%zu / %zu", app.game_index + 1, app.game_count);
+    const int title_h = TTF_FontHeight(dialog_title_font), body_h = TTF_FontHeight(dialog_body_font);
+    name = tr(name);
+    int name_w = width_of(dialog_title_font, name);
+    text(dialog_title_font, name, 40, MIDDLE - title_h / 2, name_w + 4, theme.text);
+    int x = 40 + name_w + 16;
+    char banner[256];
+    SDL_Color ink;
+    if (library && library_banner(banner, sizeof(banner), &ink)) {
+        /* The capsule when it fits; beside a busy pill the plain words, then
+         * the small font, so «NSRoms не відповідає» stays whole. */
+        int room = room_right - x, body_w = width_of(dialog_body_font, banner);
+        if (body_w + 32 <= room) {
+            round_rect(x, MIDDLE - 18, body_w + 32, 36, 18, theme.surface);
+            text(dialog_body_font, banner, x + 16, MIDDLE - body_h / 2, body_w + 4, ink);
+        } else if (body_w <= room) {
+            text(dialog_body_font, banner, x, MIDDLE - body_h / 2 + 3, room, ink);
+        } else if (room > 48) {
+            text(app.small, banner, x, MIDDLE - TTF_FontHeight(app.small) / 2 + 3, room, ink);
+        }
+        return;
+    }
+    if (counter[0]) text(dialog_body_font, counter, x, MIDDLE - body_h / 2 + 3, room_right - x, theme.text2);
 }
 
 void draw_header(void) {
-    const bool downloads = app.screen == DOWNLOADS;
-    const bool library = app.screen == LIBRARY;
-    /* README §3.1 selected (the current place): an accent bar, no fill. */
-    if (app.settings_open)
-        rect(SETTINGS_X, TOP_Y + TOP_HEIGHT - 3, SETTINGS_END - SETTINGS_X, 3, theme.accent);
-
-    if (library && !app.settings_open) {
-        char status[48];
-        sd_status(status, sizeof(status));
-        right_text(app.normal, status, HEADER_ACTION_X - SD_STATUS_WIDTH - SD_STATUS_GAP,
-                   32, SD_STATUS_WIDTH, theme.text2);
-        icon_circle(HEADER_ACTION_X + 17, 42, 8, 2, theme.text);
-        for (int i = 0; i < 3; ++i)
-            SDL_RenderDrawLine(app.renderer, HEADER_ACTION_X + 22 + i, 47, HEADER_ACTION_X + 28 + i, 53);
-        text(app.normal, "Пошук", HEADER_ACTION_X + 35, 32, HEADER_ACTION_WIDTH - 39, theme.text);
-    } else if (downloads || app.settings_open) {
-        right_text(app.normal, "‹ Назад", COMPACT_BACK_X + 8, 32, COMPACT_BACK_WIDTH - 16, theme.text);
-    } else {
-        right_text(app.normal, "‹ Назад", HEADER_ACTION_X + 8, 32, HEADER_ACTION_WIDTH - 16, theme.text);
-    }
-    if (!downloads && !app.settings_open) {
-        const int arrow_x = DOWNLOADS_X + 28, arrow_y = TOP_ICON_Y;
-        bool blink = app.download_busy && !app.active_transfer.app_update &&
-                     SDL_GetTicks64() % 1600 < 800;
-        SDL_Color icon = blink ? theme.accent : theme.text;
-        if (app.download_busy && !app.active_transfer.app_update && !blink) icon = theme.text2;
-        rect(arrow_x - 4, arrow_y, 9, 16, icon);
-        for (int i = 0; i < 13; ++i)
-            rect(arrow_x - 12 + i, arrow_y + 14 + i, 25 - 2 * i, 1, icon);
-    }
-
-    const int gear_x = SETTINGS_X + 31, gear_y = 47;
-    static const SDL_Point teeth[] = {{0,-11}, {8,-8}, {11,0}, {8,8},
-                                      {0,11}, {-8,8}, {-11,0}, {-8,-8}};
-    icon_circle(gear_x, gear_y, 11, 6, theme.text);
-    for (size_t i = 0; i < sizeof(teeth) / sizeof(teeth[0]); ++i)
-        rect(gear_x + teeth[i].x - 2, gear_y + teeth[i].y - 2, 5, 5, theme.text);
-    if (app.update_ready) icon_circle(gear_x + 16, gear_y - 14, 4, 4, theme.accent);
-
+    rect(40, 72, RIGHT_END - 40, 2, theme.line);
+    int right = RIGHT_END;
+    const int normal = TTF_FontHeight(app.normal), text_y = MIDDLE - normal / 2;
+    char label[48];
     if (app.battery_percent >= 0) {
-        const int x = SETTINGS_END + (BATTERY_WIDTH - 17) / 2, y = TOP_ICON_Y + 3;
-        const int fill = (app.battery_percent * 16 + 99) / 100;
-        rect(x + 5, TOP_ICON_Y, 7, 3, theme.text);
-        rect(x, y, 17, 24, theme.text);
-        rect(x + 3, y + 3, 11, 18, theme.background);
-        rect(x + 4, y + 20 - fill, 9, fill, theme.text);
+        format_percent(label, sizeof(label), app.battery_percent);
+        int w = width_of(app.normal, label);
+        right_text(app.normal, label, right - w, text_y, w + 2, theme.text);
+        right -= w + 8 + 29;
+        battery_icon(right, MIDDLE, theme.text);
+        right -= GAP;
     }
+    WallTime at;
+    if (wall_clock(time(NULL), &at)) {
+        snprintf(label, sizeof(label), "%02d:%02d", at.hour, at.minute);
+        int w = width_of(app.normal, label);
+        right_text(app.normal, label, right - w, text_y, w + 2, theme.text);
+        right -= w + GAP;
+    }
+    if (update_known() || app.update_ready) {
+        icon_circle(right - 5, MIDDLE, 5, 5, theme.accent);
+        right -= 10 + GAP;
+    }
+    sd_status(label, sizeof(label));
+    int w = width_of(app.normal, label);
+    right_text(app.normal, label, right - w, text_y, w + 2, app.sd_known ? theme.text : theme.text2);
+    right -= w + 10 + 16;
+    sd_icon(right, MIDDLE, theme.text2);
+    right -= GAP;
+    int pill_left = draw_pill(right);
+    draw_title(pill_left - GAP);
 }

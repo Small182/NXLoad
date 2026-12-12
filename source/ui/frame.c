@@ -224,8 +224,6 @@ void draw(void) {
         return;
     }
     rect(0, 0, 1280, 720, theme.background);
-    text(app.large, "NXLoad", 40, 24, 320, theme.text);
-    text(app.small, NXLOAD_VERSION, 206, 44, 120, theme.text2);
     draw_header();
     /* The four layers above have returned; this is the old settings check,
      * in place, so no check moves across a draw call. */

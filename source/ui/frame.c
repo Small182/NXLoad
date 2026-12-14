@@ -285,9 +285,10 @@ void draw(void) {
                      zl_text[0] ? "    " : "", zl_text, tr("+  Опції"));
         } else if (app.downloads_tab == TAB_HISTORY) {
             /* HIST-1: A opens the entry's game page, Y takes the entry away. */
-            if (history_count())
-                snprintf(legend, sizeof(legend), "%s    %s    %s    %s", tr("A  Відкрити гру"), tr("B  Назад"),
-                         tr("Y  Прибрати"), tr("+  Опції"));
+            const HistoryEntry *entry = history_entry(history_focus());
+            if (entry)
+                snprintf(legend, sizeof(legend), "%s%s%s    %s    %s", entry->game_key[0] ? tr("A  Відкрити гру") : "",
+                         entry->game_key[0] ? "    " : "", tr("B  Назад"), tr("Y  Прибрати"), tr("+  Опції"));
             else
                 snprintf(legend, sizeof(legend), "%s    %s", tr("B  Назад"), tr("+  Опції"));
         } else if (!app.saved_count) {

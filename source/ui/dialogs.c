@@ -431,13 +431,13 @@ static const Dialog *install_dialog(void) {
 /* HIST-1: «Очистити історію» (a record only: no file on the card goes). */
 static const Dialog *clear_history_dialog(void) {
     static char lead[96];
-    static Dialog dialog;
+    static Dialog clear_box;
     snprintf(lead, sizeof(lead), tr("Записів: %zu. Файли на картці залишаться."), history_count());
-    dialog = (Dialog){
+    clear_box = (Dialog){
         .kind = DIALOG_MICROSD, .title = "Очистити історію?", .lines = {lead},
         .back = "Ні", .action = "Очистити · утримуй A",
     };
-    return &dialog;
+    return &clear_box;
 }
 
 const Dialog *downloads_dialog(void) {

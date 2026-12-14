@@ -1,5 +1,6 @@
 #include "history.h"
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -67,9 +68,12 @@ static bool write_history(FILE *file, const void *context) {
 
 static bool save_history(void) {
     if (!count) {
-        unlink(DOWNLOAD_HISTORY_PATH);
-        unlink(DOWNLOAD_HISTORY_BACKUP);
-        return true;
+        /* The backup goes first: power lost between the two leaves the whole
+         * old history, never a cleared one that comes back from .prev. */
+        bool ok = (unlink(DOWNLOAD_HISTORY_BACKUP) == 0 || errno == ENOENT) &&
+                  (unlink(DOWNLOAD_HISTORY_PATH) == 0 || errno == ENOENT);
+        if (!ok) log_error("history: not cleared (errno %d)", errno);
+        return ok;
     }
     if (!nxload_ensure_storage()) return false;
     HistoryHeader header = {0};
@@ -113,16 +117,18 @@ static bool load_history_path(const char *path, bool *opened) {
 void history_load(void) {
     bool opened = false;
     count = focus = 0;
-    if (load_history_path(DOWNLOAD_HISTORY_PATH, &opened) || load_history_path(DOWNLOAD_HISTORY_BACKUP, NULL)) {
+    if (load_history_path(DOWNLOAD_HISTORY_PATH, &opened)) {
         log_info("history: loaded %zu entries", count);
         return;
     }
-    if (!opened) return;
-    /* A damaged file or another format: set aside (the last one kept), so
-     * the next save does not lose it and the app starts with no history. */
-    unlink(DOWNLOAD_HISTORY_BAD);
-    bool moved = rename(DOWNLOAD_HISTORY_PATH, DOWNLOAD_HISTORY_BAD) == 0;
-    log_error("history: saved history not readable, %s", moved ? "set aside" : "left as it is");
+    if (opened) {
+        /* A damaged file or another format: set aside (the last one kept), so
+         * the next save does not lose it; the backup, if whole, is used. */
+        unlink(DOWNLOAD_HISTORY_BAD);
+        bool moved = rename(DOWNLOAD_HISTORY_PATH, DOWNLOAD_HISTORY_BAD) == 0;
+        log_error("history: saved history not readable, %s", moved ? "set aside" : "left as it is");
+    }
+    if (load_history_path(DOWNLOAD_HISTORY_BACKUP, NULL)) log_info("history: loaded %zu entries from the backup", count);
 }
 
 bool history_add(const DownloadRequest *request, HistoryResult result, const char *reason, uint64_t bytes,
@@ -147,7 +153,8 @@ bool history_add(const DownloadRequest *request, HistoryResult result, const cha
     e->source = request->source <= FILE_1FICHIER ? (uint8_t)request->source : 0;
     e->result = (uint8_t)result;
     ++count;
-    focus = 0;
+    /* The new entry comes first: a cursor below the top stays on its entry. */
+    if (focus > 0) focus = focus + 1 < count ? focus + 1 : count - 1;
     return save_history();
 }
 

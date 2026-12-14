@@ -14,6 +14,7 @@
 #include "app/selection.h"
 #include "app/transfer_state.h"
 #include "app/units.h"
+#include "platform/log.h"
 #include "ui/dialog.h"
 #include "ui/draw.h"
 #include "ui/hints.h"
@@ -661,8 +662,8 @@ static void history_title(const HistoryEntry *entry, char *out, size_t size) {
         snprintf(out, size, "%s", entry->name);
         return;
     }
-    snprintf(out, size, "%.96s · %s%s%.23s", entry->game_title, row_kinds[entry->kind],
-             entry->version[0] ? " " : "", entry->version);
+    snprintf(out, size, "%.*s · %s%s%.23s", log_cut(entry->game_title, 96), entry->game_title,
+             row_kinds[entry->kind], entry->version[0] ? " " : "", entry->version);
 }
 
 /* What happened, in the row's second line («Скасовано», the failure). */

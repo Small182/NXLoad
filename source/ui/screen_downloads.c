@@ -473,6 +473,25 @@ static void draw_queue_row(size_t i, int y, size_t number, bool focused) {
     }
 }
 
+/* DEF-33: the notice is the content band's last line, wholly above the
+ * footer divider (it was drawn at 636 and the divider at 646 crossed it).
+ * While a notice shows, a list that would reach its line gives up its last
+ * rows to it, with a row gap between them. */
+static const char *downloads_notice(void) {
+    return SDL_GetTicks64() < app.deleted_until ? "Файл видалено" : app.notice;
+}
+
+static int notice_top(void) {
+    return CONTENT_BOTTOM - TTF_FontHeight(app.small);
+}
+
+static size_t rows_above_notice(int top, size_t rows) {
+    if (!downloads_notice()[0]) return rows;
+    while (rows > 1 && top + (int)rows * ROW_PITCH - (ROW_PITCH - ROW_H) > notice_top() - (ROW_PITCH - ROW_H))
+        --rows;
+    return rows;
+}
+
 static void draw_queue(void) {
     bool now = app.download_busy || app.download_paused;
     if (now) draw_now();
@@ -483,7 +502,7 @@ static void draw_queue(void) {
     }
     if (!app.queue_count) return;
     int label_y = now ? CARD_Y + CARD_H + 16 : CARD_Y + 6, top = label_y + 30;
-    size_t rows = now ? 3 : 6;
+    size_t rows = rows_above_notice(top, now ? 3 : 6);
     text(app.small, "Далі в черзі", LEFT, label_y, 600, theme.text2);
     draw_marked(LEFT + WIDTH, label_y, queue_mark_count(), NULL);
     bool rows_focused = app.queue_focus && !now_focused();
@@ -574,15 +593,16 @@ static void draw_saved(void) {
         draw_control_hints(app.small, tr("L  Черга"), LEFT, 344, WIDTH, theme.text2, HINTS_CENTER);
         return;
     }
-    bool scroll = app.saved_count > SAVED_ROWS;
+    size_t rows = rows_above_notice(SAVED_TOP, SAVED_ROWS);
+    bool scroll = app.saved_count > rows;
     int width = scroll ? WIDTH - 12 : WIDTH;
-    size_t first = first_visible(app.saved_index, SAVED_ROWS);
-    for (size_t i = first; i < app.saved_count && i < first + SAVED_ROWS; ++i)
+    size_t first = first_visible(app.saved_index, rows);
+    for (size_t i = first; i < app.saved_count && i < first + rows; ++i)
         draw_saved_row(i, SAVED_TOP + (int)(i - first) * ROW_PITCH, width, !app.queue_focus && i == app.saved_index);
     if (scroll) {
-        int track = SAVED_ROWS * ROW_PITCH - (ROW_PITCH - ROW_H);
-        int thumb = SDL_max(24, track * SAVED_ROWS / (int)app.saved_count);
-        int top = (int)((double)(track - thumb) * first / (app.saved_count - SAVED_ROWS));
+        int track = (int)rows * ROW_PITCH - (ROW_PITCH - ROW_H);
+        int thumb = SDL_max(24, track * (int)rows / (int)app.saved_count);
+        int top = (int)((double)(track - thumb) * first / (app.saved_count - rows));
         rect(LEFT + WIDTH - 4, SAVED_TOP + top, 4, thumb, theme.text3);
         layout_box("scrollbar", LEFT + WIDTH - 4, SAVED_TOP, 4, track);
     }
@@ -592,8 +612,8 @@ void draw_downloads(void) {
     draw_tabs();
     if (app.queue_focus) draw_queue();
     else draw_saved();
-    const char *notice = SDL_GetTicks64() < app.deleted_until ? "Файл видалено" : app.notice;
+    const char *notice = downloads_notice();
     /* The notice stops before the toast stack (§2.11). */
     int notice_width = toast_visible() ? SDL_min(WIDTH, toast_left(TOAST_RIGHT) - LEFT - 18) : WIDTH;
-    text(app.small, notice, LEFT, 636, notice_width, theme.text2);
+    text(app.small, notice, LEFT, notice_top(), notice_width, theme.text2);
 }

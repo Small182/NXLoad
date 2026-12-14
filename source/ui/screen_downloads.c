@@ -208,6 +208,18 @@ static const char *row_format_text(const DownloadRequest *row, const FileName *n
     }
 }
 
+/* DEF-35: «Залишилось …» held steady (app/units.h eta_hold) for the card
+ * and the screen-off card alike: one hold, keyed by the transfer and its
+ * stage, on the frame clock. */
+static EtaHold eta_shown;
+
+static void shown_eta(char *out, size_t size, uint64_t have, uint64_t total, unsigned stage) {
+    uint64_t key = 1469598103934665603u ^ stage;
+    for (const char *c = app.active_transfer.url; *c; ++c) key = (key ^ (unsigned char)*c) * 1099511628211u;
+    uint64_t seconds = (uint64_t)SDL_min(359999.0, (total - have) / app.speed + 0.99);
+    format_eta(out, size, eta_hold(&eta_shown, key, seconds, SDL_GetTicks64()));
+}
+
 /* DEF-31, spec v2 line 185: the screen-off picture. Black, and on it a small
  * card in low ink that moves every 30 s so no pixel stays lit for long: the
  * title, kind and percent, a bar in the download colour, speed and time left
@@ -275,7 +287,7 @@ void draw_screen_off(void) {
         format_speed(line, sizeof(line), app.speed);
         if (total && have < total) {
             char eta[48];
-            format_eta(eta, sizeof(eta), (uint64_t)SDL_min(359999.0, (total - have) / app.speed + 0.99));
+            shown_eta(eta, sizeof(eta), have, total, stage);
             snprintf(piece, sizeof(piece), tr("Залишилось %s"), eta);
             snprintf(line + strlen(line), sizeof(line) - strlen(line), " · %s", piece);
         }
@@ -326,7 +338,7 @@ static void draw_progress_line(int x, int y, int right, unsigned stage, bool cop
     int eta_room = 0;
     if (speed_known && have < total) {
         char eta[48];
-        format_eta(eta, sizeof(eta), (uint64_t)SDL_min(359999.0, (total - have) / app.speed + 0.99));
+        shown_eta(eta, sizeof(eta), have, total, stage);
         snprintf(piece, sizeof(piece), tr("Залишилось %s"), eta);
         eta_room = width_of(app.small, piece) + 2;
         right_text(app.small, piece, right - eta_room, y, eta_room, theme.text2);

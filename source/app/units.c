@@ -71,11 +71,41 @@ void format_percent(char *out, size_t size, double percent) {
     snprintf(out, size, language_english() ? "%d%%" : "%d %%", (int)percent);
 }
 
+/* DEF-35: the nearest whole minute, not the next one: under 30 s «< 1 хв»,
+ * 30–89 s «≈ 1 хв», 90–149 s «≈ 2 хв». Rounding up made 59 s «< 1 хв» and
+ * 61 s «≈ 2 хв», so a steady minute left flipped between the two. */
+unsigned eta_minutes(uint64_t seconds) {
+    if (seconds > UINT64_C(5999940)) seconds = UINT64_C(5999940);
+    return (unsigned)((seconds + 30) / 60);
+}
+
 void format_eta(char *out, size_t size, uint64_t seconds) {
-    unsigned minutes = (unsigned)((seconds > UINT64_C(5999940) ? UINT64_C(5999940) : seconds) + 59) / 60;
-    if (seconds < 60) snprintf(out, size, "%s", tr("< 1 хв"));
+    unsigned minutes = eta_minutes(seconds);
+    if (!minutes) snprintf(out, size, "%s", tr("< 1 хв"));
     else if (minutes < 60) snprintf(out, size, tr("≈ %u хв"), minutes);
     else snprintf(out, size, tr("≈ %u год %u хв"), minutes / 60, minutes % 60);
+}
+
+uint64_t eta_hold(EtaHold *hold, uint64_t key, uint64_t seconds, uint64_t now) {
+    unsigned minutes = eta_minutes(seconds), shown = eta_minutes(hold->seconds);
+    /* A new transfer or stage, or an estimate not drawn for a while: show it
+       as it is. So is a value in the shown minute, or more than one minute
+       away from it. */
+    if (!hold->drawn || hold->key != key || now - hold->drawn > ETA_HOLD_GAP_MS || minutes == shown ||
+        minutes > shown + 1 || shown > minutes + 1) {
+        hold->key = key;
+        hold->seconds = seconds;
+        hold->differs_since = 0;
+    } else if (!hold->differs_since || hold->pending != minutes) {
+        /* One minute off: wait until this same minute has held for ETA_HOLD_MS. */
+        hold->pending = minutes;
+        hold->differs_since = now ? now : 1;
+    } else if (now - hold->differs_since >= ETA_HOLD_MS) {
+        hold->seconds = seconds;
+        hold->differs_since = 0;
+    }
+    hold->drawn = now ? now : 1;
+    return hold->seconds;
 }
 
 unsigned plural_form(size_t n) {

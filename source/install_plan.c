@@ -2,6 +2,7 @@
 #include "install_plan.h"
 
 #include <inttypes.h>
+#include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -323,4 +324,55 @@ uint64_t plan_content_bytes(const PlanPackage *pkg, const PlanMeta *metas, size_
             if (metas[m].contents[i].entry < pkg->count) total += pkg->entries[metas[m].contents[i].entry].size;
     }
     return total;
+}
+
+static const char *part_kind(uint8_t type) {
+    return type == PLAN_META_APPLICATION ? "Гра" : type == PLAN_META_PATCH ? "Оновлення" : "DLC";
+}
+
+static void append(char *out, size_t size, const char *format, ...) __attribute__((format(printf, 3, 4)));
+static void append(char *out, size_t size, const char *format, ...) {
+    size_t used = strlen(out);
+    if (used + 1 >= size) return;
+    va_list args;
+    va_start(args, format);
+    vsnprintf(out + used, size - used, format, args);
+    va_end(args);
+}
+
+/* «гра, оновлення v65536, 2 DLC»: the parts installed now (skipped false) or
+   found on the card (skipped true), in install order. */
+static void list_parts(char *out, size_t size, const PlanMeta *metas, const size_t *order, size_t count,
+                       bool skipped, PlanTranslate translate) {
+    unsigned addons = 0;
+    bool first = true;
+    for (size_t k = 0; k < count; ++k) {
+        const PlanMeta *m = &metas[order[k]];
+        if (m->skip != skipped) continue;
+        if (m->type == PLAN_META_ADDON) { ++addons; continue; }
+        if (m->type == PLAN_META_PATCH)
+            append(out, size, "%s%s v%u", first ? "" : ", ", translate("оновлення"), m->version);
+        else append(out, size, "%s%s", first ? "" : ", ", translate("гра"));
+        first = false;
+    }
+    if (addons == 1) append(out, size, "%sDLC", first ? "" : ", ");
+    else if (addons) append(out, size, "%s%u DLC", first ? "" : ", ", addons);
+}
+
+void plan_summary(char *out, size_t size, const PlanMeta *metas, const size_t *order, size_t count,
+                  PlanTranslate translate) {
+    snprintf(out, size, "%s · ", translate("Встановлено на microSD"));
+    list_parts(out, size, metas, order, count, false, translate);
+    for (size_t m = 0; m < count; ++m)
+        if (metas[m].skip) {
+            append(out, size, " · %s ", translate("уже було:"));
+            list_parts(out, size, metas, order, count, true, translate);
+            break;
+        }
+}
+
+void plan_partial(char *out, size_t size, size_t done, size_t count, uint8_t type, const char *error,
+                  PlanTranslate translate) {
+    snprintf(out, size, translate("Встановлено %zu з %zu частин. %s: %s"), done, count,
+             translate(part_kind(type)), translate(error));
 }

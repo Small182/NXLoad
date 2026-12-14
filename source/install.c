@@ -6,7 +6,6 @@
 
 #include <switch.h>
 #include <inttypes.h>
-#include <stdarg.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -276,49 +275,16 @@ static const char *ensure_ticket(Service *es, const FsRightsId *id, Package *pkg
     return NULL;
 }
 
-/* INST-1: the parts of a package, for the result line. */
-static const char *part_kind(uint8_t type) {
-    return type == PLAN_META_APPLICATION ? "Гра" : type == PLAN_META_PATCH ? "Оновлення" : "DLC";
-}
-
-static void append(char *out, size_t size, const char *format, ...) __attribute__((format(printf, 3, 4)));
-static void append(char *out, size_t size, const char *format, ...) {
-    size_t used = strlen(out);
-    if (used + 1 >= size) return;
-    va_list args;
-    va_start(args, format);
-    vsnprintf(out + used, size - used, format, args);
-    va_end(args);
-}
-
-/* «гра, оновлення v65536, 2 DLC»: the parts installed now (skipped false) or
-   found on the card (skipped true), in install order. */
-static void list_parts(char *out, size_t size, const PlanMeta *metas, const size_t *order, size_t count,
-                       bool skipped) {
-    unsigned addons = 0;
-    bool first = true;
-    for (size_t k = 0; k < count; ++k) {
-        const PlanMeta *m = &metas[order[k]];
-        if (m->skip != skipped) continue;
-        if (m->type == PLAN_META_ADDON) { ++addons; continue; }
-        if (m->type == PLAN_META_PATCH) append(out, size, "%s%s v%u", first ? "" : ", ", tr("оновлення"), m->version);
-        else append(out, size, "%s%s", first ? "" : ", ", tr("гра"));
-        first = false;
-    }
-    if (addons == 1) append(out, size, "%sDLC", first ? "" : ", ");
-    else if (addons) append(out, size, "%s%u DLC", first ? "" : ", ", addons);
-}
-
 const char *install_package(FichierJob *job, const char *path, InstallFormat format) {
     const char *filename = strrchr(path, '/');
     filename = filename ? filename + 1 : path;
     snprintf(job->tls_detail, sizeof(job->tls_detail), "%.127s", filename);
+    job->install_summary = false;
+    Package pkg = {.file = fopen(path, "rb")};
+    if (!pkg.file) return "Не вдалося відкрити збережений пакет"; // no file: nothing for DBI either
     // INST-1 (decisions 8, 7a): DBI is offered for a package that failed with nothing installed;
     // the end of this function clears it on success, cancel or once a part is on the card.
     snprintf(job->dbi_file, sizeof(job->dbi_file), "%s", filename);
-    job->install_summary = false;
-    Package pkg = {.file = fopen(path, "rb")};
-    if (!pkg.file) return "Не вдалося відкрити збережений пакет";
     PlanMeta *metas = NULL;
     size_t order[PLAN_META_LIMIT];
     size_t meta_count = 0, parts = 0, part = 0, kept = 0, skipped = 0;
@@ -536,19 +502,12 @@ done:
     if (error && cancelled && kept)
         log_info("install cancelled: %zu of %zu parts kept", kept, parts);
     if (!error && meta_count > 1) {
-        // «Встановлено на microSD · гра, оновлення v65536, 2 DLC · уже було: оновлення v65536»
-        snprintf(job->message, sizeof(job->message), "%s · ", tr("Встановлено на microSD"));
-        list_parts(job->message, sizeof(job->message), metas, order, meta_count, false);
-        if (skipped) {
-            append(job->message, sizeof(job->message), " · %s ", tr("уже було:"));
-            list_parts(job->message, sizeof(job->message), metas, order, meta_count, true);
-        }
+        plan_summary(job->message, sizeof(job->message), metas, order, meta_count, tr);
         job->install_summary = true;
-    } else if (error && clean && !cancelled && done_parts && current) {
-        // A part failed after others were installed: a failed row (not «Встановлено на microSD»), A retries
-        // the rest; the parts on the card are skipped then.
-        snprintf(job->message, sizeof(job->message), tr("Встановлено %zu з %zu частин. %s: %s"),
-                 done_parts, meta_count, tr(part_kind(current->type)), tr(error));
+    } else if (error && clean && !cancelled && kept && current) {
+        // A part failed after this run committed others (7a): a failed row (not «Встановлено на microSD»),
+        // A retries the rest; the parts on the card are skipped then. The count names those parts too.
+        plan_partial(job->message, sizeof(job->message), done_parts, meta_count, current->type, error, tr);
         error = job->message;
     }
     fclose(pkg.file);
@@ -559,7 +518,8 @@ done:
     free(metas);
     free(cnmt);
     free(buffer);
-    // A failed part after others went on the card is a failed row that A retries, not a DBI offer.
-    if ((!error && clean) || installed || cancelled || (error && done_parts && current)) job->dbi_file[0] = 0;
+    // A failed part after this run committed others is a failed row that A retries, not a DBI offer;
+    // with nothing committed (the earlier parts only skipped) DBI is offered (7a).
+    if ((!error && clean) || installed || cancelled || (error && kept && current)) job->dbi_file[0] = 0;
     return clean ? error : "Встановлення перерване. Система не підтвердила очищення всіх записів.";
 }

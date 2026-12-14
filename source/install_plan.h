@@ -91,4 +91,14 @@ uint64_t plan_needed(const PlanPackage *pkg, const PlanMeta *metas, size_t count
 /* Bytes the progress bar covers for the metas not skipped: their NCAs. */
 uint64_t plan_content_bytes(const PlanPackage *pkg, const PlanMeta *metas, size_t count);
 
+/* INST-1 result texts, built with the caller's translate (tr): the line of a
+   multi-part success, «Встановлено на microSD · гра, оновлення v65536, 2 DLC ·
+   уже було: оновлення v65536», and of a part that failed after others were
+   on the card, «Встановлено 2 з 3 частин. DLC: <error>». */
+typedef const char *(*PlanTranslate)(const char *text);
+void plan_summary(char *out, size_t size, const PlanMeta *metas, const size_t *order, size_t count,
+                  PlanTranslate translate);
+void plan_partial(char *out, size_t size, size_t done, size_t count, uint8_t type, const char *error,
+                  PlanTranslate translate);
+
 #endif

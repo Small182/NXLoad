@@ -16,11 +16,12 @@ App app;
  * tabs (+2416 bytes on both; GameFile is not saved), plus R5b's NXLDQ004
  * fields on DownloadRequest (+424 bytes, 26 copies in App: +11024 on both), and the «Інше джерело» focus (+24),
  * plus R6's Settings tab index (+8), plus TOK-1's footer glyph font (+8),
- * minus DEF-31's backlight state (-8: the screen-off picture keeps the backlight on). */
+ * minus DEF-31's backlight state (-8: the screen-off picture keeps the backlight on),
+ * plus INST-1's FichierJob.install_part (+8; install_summary fits the padding). */
 #if defined(__SWITCH__)
-_Static_assert(sizeof(App) == 82540984, "App changed size");
+_Static_assert(sizeof(App) == 82540992, "App changed size");
 _Static_assert(sizeof(DownloadRequest) == 2984, "DownloadRequest changed size");
 #elif defined(__APPLE__) && defined(__aarch64__)
-_Static_assert(sizeof(App) == 82540504, "App changed size");
+_Static_assert(sizeof(App) == 82540512, "App changed size");
 _Static_assert(sizeof(DownloadRequest) == 2984, "DownloadRequest changed size");
 #endif

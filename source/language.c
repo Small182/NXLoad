@@ -551,6 +551,7 @@ static const struct {
     {"Цей формат встановлює DBI", "DBI installs this format"},
     {"Ця версія вже встановлена на microSD", "This version is already installed on the microSD card"},
     {"Цієї гри в %s немає", "%s does not have this game"},
+    {"Частина %u з %u", "Part %u of %u"},
     {"Чекаю, поки скінчиться завантаження", "Waiting for the download to end"},
     {"Черга", "Queue"},
     {"Черга · %zu", "Queue · %zu"},

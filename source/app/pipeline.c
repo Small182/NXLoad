@@ -109,6 +109,8 @@ void download_worker(void *arg) {
                 return;
             }
         }
+        // INST-1: a parts summary names one package; an archive of several keeps the plain text.
+        if (packages.count > 1) job->install_summary = false;
         if (job->delete_nsp) {
             for (size_t i = 0; i < packages.count; ++i)
                 if (formats[i] == INSTALL_NSP && unlink(packages.paths[i])) nsp_delete_failed = true;
@@ -139,6 +141,7 @@ void download_worker(void *arg) {
         "Встановлено на microSD · не всі файли вдалося видалити" :
         port_files_kept ? "Порт встановлено · змінені тобою файли залишено" :
         port_files_copied ? "Порт встановлено · файли додано до папки switch" :
+        job->install_summary ? job->message :
         xci_saved ? "Встановлено на microSD · XCI збережено" :
         job->delete_nsp ? "Встановлено на microSD · NSP видалено" : "Встановлено на microSD · NSP збережено";
     job->tls_detail[0] = 0;

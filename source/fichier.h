@@ -25,6 +25,9 @@ typedef struct {
     atomic_uint_fast64_t total;
     atomic_uint streams;
     atomic_uint waiting;
+    // INST-1: the part of a multi-part package being installed, packed by
+    // install.c (INSTALL_PART_*): part, part count, meta type, meta version.
+    atomic_uint_fast64_t install_part;
     const char *result;
     long http;
     long api_http;
@@ -45,6 +48,7 @@ typedef struct {
     bool keep_network;
     int curl_code;     // the failing curl code, for the log and net_failure_classify
     char message[192]; // a formatted result text; result may point here
+    bool install_summary; // INST-1: message holds the parts a package installed
     bool megaup;
     bool dlarchive;
     bool datanodes;

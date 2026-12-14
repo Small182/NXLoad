@@ -2,9 +2,11 @@
 #include "language.h"
 #include "install.h"
 #include "install_plan.h"
+#include "platform/log.h"
 
 #include <switch.h>
 #include <inttypes.h>
+#include <stdarg.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -205,13 +207,14 @@ static const char *check_rights(NcmContentStorage *sd, Package *pkg, size_t inde
     const EntryState *e = &pkg->state[index];
     static const FsRightsId zero = {0};
     NcmRightsId id = {0};
-    Result rc = pkg->existing[index] ?
-        ncmContentStorageGetRightsIdFromContentId(sd, &id, &e->id, FsContentAttributes_All) :
-        ncmContentStorageGetRightsIdFromPlaceHolderId(sd, &id, &e->placeholder, FsContentAttributes_All);
+    // A placeholder this part wrote, or a registered NCA (on the card before, or kept by an earlier part).
+    Result rc = e->pending ?
+        ncmContentStorageGetRightsIdFromPlaceHolderId(sd, &id, &e->placeholder, FsContentAttributes_All) :
+        ncmContentStorageGetRightsIdFromContentId(sd, &id, &e->id, FsContentAttributes_All);
     if (R_FAILED(rc)) return service_error(job, "Система не змогла перевірити права NCA", rc);
     if (!memcmp(&id.rights_id, &zero, sizeof(zero))) return NULL;
     if (memcmp(required, &zero, sizeof(zero)) && memcmp(required, &id.rights_id, sizeof(zero)))
-        return "У пакеті кілька різних квитків. Встанови його через DBI.";
+        return "Одна з частин пакета має кілька різних квитків. Встанови його через DBI.";
     *required = id.rights_id;
     return NULL;
 }
@@ -241,7 +244,8 @@ static const char *ensure_ticket(Service *es, const FsRightsId *id, Package *pkg
                                   bool *imported, FichierJob *job) {
     static const FsRightsId zero = {0};
     if (!memcmp(id, &zero, sizeof(zero))) return NULL;
-    Result rc = smGetService(es, "es");
+    // One session for all parts of the package; a ticket an earlier part imported counts as existing.
+    Result rc = serviceIsActive(es) ? 0 : smGetService(es, "es");
     if (R_FAILED(rc)) return service_error(job, "Сервіс квитків недоступний", rc);
     bool exists = false;
     if (!existing_ticket(es, id, &exists)) return "Не вдалося перевірити наявні квитки";
@@ -272,14 +276,51 @@ static const char *ensure_ticket(Service *es, const FsRightsId *id, Package *pkg
     return NULL;
 }
 
+/* INST-1: the parts of a package, for the result line. */
+static const char *part_kind(uint8_t type) {
+    return type == PLAN_META_APPLICATION ? "Гра" : type == PLAN_META_PATCH ? "Оновлення" : "DLC";
+}
+
+static void append(char *out, size_t size, const char *format, ...) __attribute__((format(printf, 3, 4)));
+static void append(char *out, size_t size, const char *format, ...) {
+    size_t used = strlen(out);
+    if (used + 1 >= size) return;
+    va_list args;
+    va_start(args, format);
+    vsnprintf(out + used, size - used, format, args);
+    va_end(args);
+}
+
+/* «гра, оновлення v65536, 2 DLC»: the parts installed now (skipped false) or
+   found on the card (skipped true), in install order. */
+static void list_parts(char *out, size_t size, const PlanMeta *metas, const size_t *order, size_t count,
+                       bool skipped) {
+    unsigned addons = 0;
+    bool first = true;
+    for (size_t k = 0; k < count; ++k) {
+        const PlanMeta *m = &metas[order[k]];
+        if (m->skip != skipped) continue;
+        if (m->type == PLAN_META_ADDON) { ++addons; continue; }
+        if (m->type == PLAN_META_PATCH) append(out, size, "%s%s v%u", first ? "" : ", ", tr("оновлення"), m->version);
+        else append(out, size, "%s%s", first ? "" : ", ", tr("гра"));
+        first = false;
+    }
+    if (addons == 1) append(out, size, "%sDLC", first ? "" : ", ");
+    else if (addons) append(out, size, "%s%u DLC", first ? "" : ", ", addons);
+}
+
 const char *install_package(FichierJob *job, const char *path, InstallFormat format) {
     const char *filename = strrchr(path, '/');
     filename = filename ? filename + 1 : path;
     snprintf(job->tls_detail, sizeof(job->tls_detail), "%.127s", filename);
     if (format == INSTALL_XCI) snprintf(job->dbi_file, sizeof(job->dbi_file), "%s", filename);
+    job->install_summary = false;
     Package pkg = {.file = fopen(path, "rb")};
     if (!pkg.file) return "Не вдалося відкрити збережений пакет";
-    PlanMeta meta = {0};
+    PlanMeta *metas = NULL;
+    size_t order[PLAN_META_LIMIT];
+    size_t meta_count = 0, parts = 0, part = 0, kept = 0, skipped = 0;
+    const PlanMeta *current = NULL;
     NcmContentMetaKey key = {0};
     NcmContentStorage sd = {0};
     NcmContentMetaDatabase db = {0};
@@ -293,20 +334,25 @@ const char *install_package(FichierJob *job, const char *path, InstallFormat for
     atomic_store(&job->received, 0);
     atomic_store(&job->total, 0);
     atomic_store(&job->streams, 0);
+    atomic_store(&job->install_part, 0);
     atomic_store(&job->unpacking, false);
     atomic_store(&job->installing, true);
     bool parsed = plan_read_package(pkg.file, format, &pkg.plan);
-    if (pkg.plan.meta_count > 1) {
-        error = "Пакет містить кілька наборів метаданих. Встанови його через DBI.";
+    if (pkg.plan.meta_count > PLAN_META_LIMIT) {
+        snprintf(job->install_error, sizeof(job->install_error),
+                 tr("Пакет містить %u частин — NXLoad встановлює до %u. Встанови його через DBI."),
+                 (unsigned)pkg.plan.meta_count, (unsigned)PLAN_META_LIMIT);
+        error = job->install_error;
         goto done;
     }
     if (!parsed) goto done;
+    meta_count = pkg.plan.meta_count;
     pkg.state = calloc(pkg.plan.count, sizeof(*pkg.state));
     pkg.existing = calloc(pkg.plan.count, sizeof(*pkg.existing));
-    if (!pkg.state || !pkg.existing) goto done;
+    metas = calloc(meta_count, sizeof(*metas));
+    if (!pkg.state || !pkg.existing || !metas) goto done;
     for (size_t i = 0; i < pkg.plan.count; ++i)
         memcpy(pkg.state[i].id.c, pkg.plan.entries[i].id, sizeof(pkg.state[i].id.c));
-    const size_t meta_entry = pkg.plan.metas[0];
     buffer = malloc(COPY_BUFFER);
     if (!buffer) { error = "Бракує пам’яті для встановлення"; goto done; }
     if (atomic_load(&job->cancelled)) { error = "Встановлення скасовано"; goto done; }
@@ -328,38 +374,72 @@ const char *install_package(FichierJob *job, const char *path, InstallFormat for
         goto done;
     }
 
-    error = prepare_entry(&sd, &pkg, meta_entry, job);
-    if (error) goto done;
-    error = write_content(&sd, &pkg, meta_entry, NULL, buffer, job);
-    if (error) goto done;
-    rc = register_content(&sd, &pkg.state[meta_entry]);
-    if (R_FAILED(rc)) { error = service_error(job, "Не вдалося відкрити метадані пакета", rc); goto done; }
+    /* Pre-flight, in file order: every meta NCA is written, registered and
+       parsed before any content, so a broken part refuses the whole package. */
+    uint64_t total = 0;
+    for (size_t m = 0; m < meta_count; ++m) {
+        const size_t meta_entry = pkg.plan.metas[m];
+        total += pkg.plan.entries[meta_entry].size;
+        error = prepare_entry(&sd, &pkg, meta_entry, job);
+        if (error) goto done;
+        error = write_content(&sd, &pkg, meta_entry, NULL, buffer, job);
+        if (error) goto done;
+        rc = register_content(&sd, &pkg.state[meta_entry]);
+        if (R_FAILED(rc)) { error = service_error(job, "Не вдалося відкрити метадані пакета", rc); goto done; }
 
-    size_t cnmt_size = 0;
-    error = read_cnmt(&sd, &pkg.state[meta_entry], &cnmt, &cnmt_size, job);
-    if (!error) error = plan_parse_cnmt(&pkg.plan, meta_entry, cnmt, cnmt_size, format, &meta,
-                                        job->tls_detail, sizeof(job->tls_detail));
-    if (error) {
-        if (format == INSTALL_NSP) snprintf(job->dbi_file, sizeof(job->dbi_file), "%s", filename);
+        size_t cnmt_size = 0;
+        error = read_cnmt(&sd, &pkg.state[meta_entry], &cnmt, &cnmt_size, job);
+        if (!error) error = plan_parse_cnmt(&pkg.plan, meta_entry, cnmt, cnmt_size, format, &metas[m],
+                                            job->tls_detail, sizeof(job->tls_detail));
+        free(cnmt);
+        cnmt = NULL;
+        if (error) {
+            if (format == INSTALL_NSP) snprintf(job->dbi_file, sizeof(job->dbi_file), "%s", filename);
+            goto done;
+        }
+        snprintf(job->tls_detail, sizeof(job->tls_detail), "%.127s", filename);
+        for (size_t other = 0; other < m; ++other)
+            if (metas[other].id == metas[m].id && metas[other].type == metas[m].type) {
+                error = "У пакеті бракує NCA або є дублікати";
+                goto done;
+            }
+        key = meta_key(&metas[m]);
+        bool has = false;
+        rc = ncmContentMetaDatabaseHas(&db, &has, &key);
+        if (R_FAILED(rc)) { error = service_error(job, "Не вдалося перевірити встановлені версії", rc); goto done; }
+        metas[m].skip = has;
+        skipped += has;
+        if (has && meta_count > 1) {
+            log_info("install meta %zu/%zu: type 0x%02x id %016llx v%u skip", m + 1, meta_count,
+                     metas[m].type, (unsigned long long)metas[m].id, metas[m].version);
+        }
+    }
+    key = (NcmContentMetaKey){0};
+    if (skipped == meta_count) {
+        installed = true;
+        error = "Ця версія вже встановлена на microSD";
         goto done;
     }
-    snprintf(job->tls_detail, sizeof(job->tls_detail), "%.127s", filename);
-    key = meta_key(&meta);
-    rc = ncmContentMetaDatabaseHas(&db, &installed, &key);
-    if (R_FAILED(rc)) { error = service_error(job, "Не вдалося перевірити встановлені версії", rc); goto done; }
-    if (installed) { error = "Ця версія вже встановлена на microSD"; goto done; }
+    plan_order(metas, meta_count, order);
+    parts = meta_count - skipped;
 
-    for (size_t i = 0; i < meta.content_count; ++i) {
-        const PlanEntry *e = plan_match(&pkg.plan, &meta.contents[i].info);
-        const size_t index = e ? (size_t)(e - pkg.plan.entries) : 0;
-        if (!e || pkg.state[index].selected) { error = "У пакеті бракує NCA або є дублікати"; goto done; }
-        pkg.state[index].selected = true;
-        meta.contents[i].entry = index;
-        error = prepare_entry(&sd, &pkg, index, job);
-        if (error) goto done;
+    for (size_t m = 0; m < meta_count; ++m) {
+        PlanMeta *meta = &metas[m];
+        if (meta->skip) continue;
+        // Within one part each NCA once; parts may share an NCA (the same id and size).
+        for (size_t i = 0; i < pkg.plan.count; ++i) pkg.state[i].selected = false;
+        for (size_t i = 0; i < meta->content_count; ++i) {
+            const PlanEntry *e = plan_match(&pkg.plan, &meta->contents[i].info);
+            const size_t index = e ? (size_t)(e - pkg.plan.entries) : 0;
+            if (!e || pkg.state[index].selected) { error = "У пакеті бракує NCA або є дублікати"; goto done; }
+            pkg.state[index].selected = true;
+            meta->contents[i].entry = index;
+            error = prepare_entry(&sd, &pkg, index, job);
+            if (error) goto done;
+        }
     }
-    const uint64_t total = pkg.plan.entries[meta_entry].size + plan_content_bytes(&pkg.plan, &meta, 1);
-    const uint64_t needed = plan_needed(&pkg.plan, &meta, 1, pkg.existing);
+    total += plan_content_bytes(&pkg.plan, metas, meta_count);
+    const uint64_t needed = plan_needed(&pkg.plan, metas, meta_count, pkg.existing);
 
     s64 available = 0;
     rc = ncmContentStorageGetFreeSpaceSize(&sd, &available);
@@ -369,59 +449,118 @@ const char *install_package(FichierJob *job, const char *path, InstallFormat for
         goto done;
     }
 
+    /* Each part is its own transaction: its NCAs, its ticket, its database
+       record and its application record. A failure undoes only that part. */
     atomic_store(&job->total, total);
-    for (size_t i = 0; i < meta.content_count; ++i) {
-        const size_t index = meta.contents[i].entry;
-        error = write_content(&sd, &pkg, index, meta.contents[i].hash, buffer, job);
+    for (size_t k = 0; k < meta_count; ++k) {
+        const PlanMeta *meta = &metas[order[k]];
+        if (meta->skip) continue;
+        current = meta;
+        ++part;
+        key = meta_key(meta);
+        required = (FsRightsId){0};
+        if (parts > 1)
+            atomic_store(&job->install_part, install_part_pack((unsigned)part, (unsigned)parts, meta->type,
+                                                               meta->version));
+        if (meta_count > 1)
+            log_info("install meta %zu/%zu: type 0x%02x id %016llx v%u start", part, parts, meta->type,
+                     (unsigned long long)meta->id, meta->version);
+        if (atomic_load(&job->cancelled)) { error = "Встановлення скасовано"; goto done; }
+        for (size_t i = 0; i < meta->content_count; ++i) {
+            const size_t index = meta->contents[i].entry;
+            error = write_content(&sd, &pkg, index, meta->contents[i].hash, buffer, job);
+            if (error) goto done;
+            error = check_rights(&sd, &pkg, index, &required, job);
+            if (error) goto done;
+        }
+        if (atomic_load(&job->cancelled)) { error = "Встановлення скасовано"; goto done; }
+        error = ensure_ticket(&es, &required, &pkg, &imported, job);
         if (error) goto done;
-        error = check_rights(&sd, &pkg, index, &required, job);
-        if (error) goto done;
-    }
-    if (atomic_load(&job->cancelled)) { error = "Встановлення скасовано"; goto done; }
-    error = ensure_ticket(&es, &required, &pkg, &imported, job);
-    if (error) goto done;
 
-    for (size_t i = 0; i < pkg.plan.count; ++i) {
-        rc = register_content(&sd, &pkg.state[i]);
-        if (R_FAILED(rc)) { error = service_error(job, "Не вдалося зареєструвати NCA", rc); goto done; }
+        for (size_t i = 0; i < meta->content_count; ++i) {
+            rc = register_content(&sd, &pkg.state[meta->contents[i].entry]);
+            if (R_FAILED(rc)) { error = service_error(job, "Не вдалося зареєструвати NCA", rc); goto done; }
+        }
+        rc = ncmContentMetaDatabaseSet(&db, &key, meta->blob, meta->blob_size);
+        if (R_SUCCEEDED(rc)) {
+            meta_written = true;
+            rc = ncmContentMetaDatabaseCommit(&db);
+        }
+        if (R_SUCCEEDED(rc)) rc = add_application_record(&manager, meta);
+        if (R_FAILED(rc)) { error = service_error(job, "Не вдалося завершити встановлення", rc); goto done; }
+
+        // Kept: no later failure removes this part's NCAs, record or ticket.
+        for (size_t i = 0; i <= meta->content_count; ++i) {
+            const size_t index = i < meta->content_count ? meta->contents[i].entry : meta->entry;
+            pkg.existing[index] = true;
+            pkg.state[index].registered = false;
+        }
+        meta_written = imported = false;
+        current = NULL;
+        ++kept;
+        if (meta_count > 1)
+            log_info("install meta %zu/%zu: done", part, parts);
     }
-    rc = ncmContentMetaDatabaseSet(&db, &key, meta.blob, meta.blob_size);
-    if (R_SUCCEEDED(rc)) {
-        meta_written = true;
-        rc = ncmContentMetaDatabaseCommit(&db);
-    }
-    if (R_SUCCEEDED(rc)) rc = add_application_record(&manager, &meta);
-    if (R_FAILED(rc)) error = service_error(job, "Не вдалося завершити встановлення", rc);
 
 done:
+    if (error && current && meta_count > 1)
+        log_error("install meta %zu/%zu: type 0x%02x id %016llx v%u failed", part, parts, current->type,
+                  (unsigned long long)current->id, current->version);
     if (error && meta_written) {
         Result undo = ncmContentMetaDatabaseRemove(&db, &key);
         if (R_SUCCEEDED(undo)) undo = ncmContentMetaDatabaseCommit(&db);
         clean = R_SUCCEEDED(undo);
     }
-    if (error && clean && pkg.state) {
+    /* What this run left that no kept part owns: the failing part's NCAs and
+       the meta NCAs of parts not installed (also of parts already on the card,
+       after a success). */
+    if (clean && pkg.state) {
         for (size_t i = 0; i < pkg.plan.count; ++i) {
             EntryState *e = &pkg.state[i];
-            if (e->pending && R_FAILED(ncmContentStorageDeletePlaceHolder(&sd, &e->placeholder))) clean = false;
-            if (e->registered && R_FAILED(ncmContentStorageDelete(&sd, &e->id))) clean = false;
+            if (e->pending && R_FAILED(ncmContentStorageDeletePlaceHolder(&sd, &e->placeholder)) && error)
+                clean = false;
+            if (e->registered && R_FAILED(ncmContentStorageDelete(&sd, &e->id)) && error) clean = false;
         }
-        if (imported && R_FAILED(serviceDispatch(&es, 3,
-            .buffer_attrs = {SfBufferAttr_HipcMapAlias | SfBufferAttr_In},
-            .buffers = {{&required, sizeof(required)}}))) clean = false;
     }
+    if (error && clean && imported && R_FAILED(serviceDispatch(&es, 3,
+        .buffer_attrs = {SfBufferAttr_HipcMapAlias | SfBufferAttr_In},
+        .buffers = {{&required, sizeof(required)}}))) clean = false;
     if (serviceIsActive(&es)) serviceClose(&es);
     if (serviceIsActive(&manager)) serviceClose(&manager);
     if (ns_ready) nsExit();
     if (serviceIsActive(&db.s)) ncmContentMetaDatabaseClose(&db);
     if (serviceIsActive(&sd.s)) ncmContentStorageClose(&sd);
     if (ncm_ready) ncmExit();
+    atomic_store(&job->install_part, 0);
+    const bool cancelled = atomic_load(&job->cancelled);
+    const size_t done_parts = kept + skipped;
+    if (error && cancelled && kept)
+        log_info("install cancelled: %zu of %zu parts kept", kept, parts);
+    if (!error && meta_count > 1) {
+        // «Встановлено на microSD · гра, оновлення v65536, 2 DLC · уже було: оновлення v65536»
+        snprintf(job->message, sizeof(job->message), "%s · ", tr("Встановлено на microSD"));
+        list_parts(job->message, sizeof(job->message), metas, order, meta_count, false);
+        if (skipped) {
+            append(job->message, sizeof(job->message), " · %s ", tr("уже було:"));
+            list_parts(job->message, sizeof(job->message), metas, order, meta_count, true);
+        }
+        job->install_summary = true;
+    } else if (error && clean && !cancelled && done_parts && current) {
+        // A part failed after others were installed: a failed row (not «Встановлено на microSD»), A retries
+        // the rest; the parts on the card are skipped then.
+        snprintf(job->message, sizeof(job->message), tr("Встановлено %zu з %zu частин. %s: %s"),
+                 done_parts, meta_count, tr(part_kind(current->type)), tr(error));
+        error = job->message;
+        job->dbi_file[0] = 0;
+    }
     fclose(pkg.file);
     plan_free_package(&pkg.plan);
     free(pkg.state);
     free(pkg.existing);
-    plan_free_meta(&meta);
+    for (size_t m = 0; metas && m < meta_count; ++m) plan_free_meta(&metas[m]);
+    free(metas);
     free(cnmt);
     free(buffer);
-    if ((!error && clean) || installed || atomic_load(&job->cancelled)) job->dbi_file[0] = 0;
+    if ((!error && clean) || installed || cancelled) job->dbi_file[0] = 0;
     return clean ? error : "Встановлення перерване. Система не підтвердила очищення всіх записів.";
 }

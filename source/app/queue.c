@@ -112,6 +112,7 @@ void start_active_transfer(void) {
     atomic_init(&job->total, 0);
     atomic_init(&job->streams, 0);
     atomic_init(&job->waiting, 0);
+    atomic_init(&job->install_part, 0);
     job->url = request->url;
     job->dlarchive = request->source == FILE_DLARCHIVE && !request->unpack;
     job->dlarchive_id = request->id;

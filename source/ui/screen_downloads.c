@@ -5,6 +5,8 @@
 #include <string.h>
 
 #include "fichier.h"
+#include "install.h"
+#include "install_plan.h"
 #include "language.h"
 #include "app/auto_retry.h"
 #include "app/file_name.h"
@@ -388,6 +390,23 @@ static void draw_now(void) {
     } else {
         const char *state = app.download_paused ? "на паузі" : stage == 2 ? "встановлюється" :
                             stage == 1 ? "розпаковується" : "завантажується";
+        // INST-1: a package of several parts names the one installing: «Частина 2 з 3 · Оновлення v65536».
+        char part[96];
+        const uint64_t packed = atomic_load(&app.download.install_part);
+        if (!app.download_paused && stage == 2 && INSTALL_PART_COUNT(packed) > 1) {
+            const unsigned type = INSTALL_PART_TYPE(packed);
+            const uint32_t version = INSTALL_PART_VERSION(packed);
+            int used = snprintf(part, sizeof(part), tr("Частина %u з %u"), INSTALL_PART_NUMBER(packed),
+                                INSTALL_PART_COUNT(packed));
+            if (used > 0 && (size_t)used < sizeof(part))
+                snprintf(part + used, sizeof(part) - (size_t)used, " · %s", tr(type == PLAN_META_APPLICATION ? "Гра" :
+                         type == PLAN_META_PATCH ? "Оновлення" : "DLC"));
+            if (version && type != PLAN_META_APPLICATION) {
+                size_t length = strlen(part);
+                snprintf(part + length, sizeof(part) - length, " v%u", (unsigned)version);
+            }
+            state = part;
+        }
         char head[48];
         snprintf(head, sizeof(head), "%s · ", tr("Зараз"));
         int head_width = width_of(app.small, head);

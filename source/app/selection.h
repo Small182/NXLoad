@@ -24,7 +24,7 @@ bool now_present(void);
 /* R4: open on the tab last used in this run (first time: «Черга» if it has
  * anything); L/R and the jump on a new transfer set it. */
 void choose_downloads_tab(void);
-void set_downloads_tab(bool queue);
+void set_downloads_tab(DownloadsTab tab);
 /* The queue column's focus is on the «Зараз» card, not on a row. */
 bool now_focused(void);
 void set_now_focus(bool focused);
@@ -86,6 +86,12 @@ bool take_drop_on_stop(void);
  * (and the toast text) when every file of the set is in use. */
 bool saved_y(char *toast, size_t size);
 bool delete_dialog_open(void);
+/* HIST-1: «Очистити історію» from the + panel (hold A); confirm is false
+ * when the cleared history could not be saved. */
+void clear_history_ask(void);
+bool clear_history_open(void);
+void clear_history_close(void);
+bool clear_history_confirm(void);
 void delete_dialog_close(void);
 /* Confirmed: unlinks exactly the files of the set in NXLOAD_DOWNLOAD_DIR,
  * skipping one in use, and drops their unpack/install rows from the queue. */

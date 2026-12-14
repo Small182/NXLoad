@@ -7,7 +7,6 @@
 #include "language.h"
 #include "settings.h"
 #include "app/view.h"
-#include "platform/wall_clock.h"
 #include "ui/dialog.h"
 #include "ui/draw.h"
 #include "ui/hints.h"
@@ -129,20 +128,6 @@ static void games_count(size_t count, char *out, size_t size) {
     snprintf(out, size, tr(form), grouped);
 }
 
-/* «сьогодні о 09:12», «учора о 09:12» or «05.12.2026»; false if unknown. */
-static bool when_text(time_t when, char *out, size_t size) {
-    WallTime at, today, yesterday;
-    time_t now = time(NULL);
-    if (!wall_clock(when, &at)) return false;
-    if (wall_clock(now, &today) && wall_same_day(&at, &today))
-        snprintf(out, size, tr("сьогодні о %02d:%02d"), at.hour, at.minute);
-    else if (wall_clock(now - 24 * 60 * 60, &yesterday) && wall_same_day(&at, &yesterday))
-        snprintf(out, size, tr("учора о %02d:%02d"), at.hour, at.minute);
-    else
-        snprintf(out, size, "%02d.%02d.%04d", at.day, at.month, at.year);
-    return true;
-}
-
 /* The update result in people's words (host-error-texts.md §4: the HTTP or
  * cURL code stays, small, after the words). */
 static void failure_reason(const char *notice, char *out, size_t size) {
@@ -171,7 +156,7 @@ static bool source_line(CatalogSource source, char *out, size_t size, bool *aler
         } else {
             *alert = true;
             failure_reason(notice, reason, sizeof(reason));
-            if (when_text(app.settings.catalog_checked[source], when, sizeof(when)))
+            if (when_text(app.settings.catalog_checked[source], false, when, sizeof(when)))
                 snprintf(out, size, tr("Не вдалося %s · %s"), when, reason);
             else
                 snprintf(out, size, tr("Не вдалося · %s"), reason);
@@ -179,7 +164,7 @@ static bool source_line(CatalogSource source, char *out, size_t size, bool *aler
         return true;
     }
     size_t count = app.catalogs[source].count;
-    bool known_when = when_text(app.catalogs[source].saved_at, when, sizeof(when));
+    bool known_when = when_text(app.catalogs[source].saved_at, false, when, sizeof(when));
     if (count) games_count(count, games, sizeof(games));
     if (known_when && count) snprintf(out, size, tr("Оновлено %s · %s"), when, games);
     else if (count) snprintf(out, size, "%s", games);

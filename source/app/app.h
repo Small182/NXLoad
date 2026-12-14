@@ -36,6 +36,8 @@
 #define FAVORITES_PATH NXLOAD_APP_DIR "/favorites.txt"
 #define FAVORITES_TAB GENRE_COUNT
 #define HISTORY_LIMIT 96
+/* The tabs of «Завантаження», left to right (HIST-1: «Історія» third). */
+typedef enum { TAB_QUEUE, TAB_SAVED, TAB_HISTORY, DOWNLOADS_TAB_COUNT } DownloadsTab;
 #define COVER_SLOTS 72
 #define COVER_LOOKAHEAD (2 * GRID_ROWS * GRID_COLUMNS)
 #define TEXT_SLOTS 128
@@ -192,9 +194,10 @@ typedef struct {
     bool game_layer, game_focus_moved, batch_auto;
     /* R5b «Інше джерело»: the page was opened from a failed queue item; focus
      * goes to the same kind (and version) in the next source after `from`,
-     * and B goes back to Downloads. */
+     * and B goes back to Downloads. HIST-1 same: from «Історія», the search
+     * starts at `from` itself. */
     struct {
-        bool pending, back;
+        bool pending, back, same;
         uint8_t from, kind;
         char version[24];
     } game_want;
@@ -235,7 +238,7 @@ typedef struct {
     const char *installer_error;
     DownloadRequest active_transfer, draft_transfer, queue[DOWNLOAD_QUEUE_LIMIT];
     size_t queue_count, queue_index;
-    bool queue_focus;
+    uint8_t downloads_tab; /* DownloadsTab */
     SavedFile saved[HISTORY_LIMIT];
     GameDetails details[CATALOG_SOURCE_COUNT];
     CatalogJob pending[CATALOG_SOURCE_COUNT];

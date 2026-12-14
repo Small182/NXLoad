@@ -9,6 +9,7 @@
 #include "fichier.h"
 #include "port_ledger.h"
 #include "language.h"
+#include "app/history.h"
 #include "app/queue.h"
 #include "app/queue_file.h"
 #include "app/transfer_state.h"
@@ -102,7 +103,7 @@ void set_now_focus(bool focused) {
 /* DEF-34: a row put in at `index` (a failed one, at the front): a focused row
  * at or after it keeps its focus. */
 void queue_row_inserted(size_t index) {
-    if (app.queue_focus && !now_focus && app.queue_count > 1 && app.queue_index >= index &&
+    if (app.downloads_tab == TAB_QUEUE && !now_focus && app.queue_count > 1 && app.queue_index >= index &&
         app.queue_index + 1 < app.queue_count)
         ++app.queue_index;
 }
@@ -323,12 +324,12 @@ static void stop_now_cancelled(void) {
 static bool tab_known;
 
 void choose_downloads_tab(void) {
-    if (!tab_known) app.queue_focus = app.queue_count || now_present();
+    if (!tab_known) app.downloads_tab = app.queue_count || now_present() ? TAB_QUEUE : TAB_SAVED;
     tab_known = true;
 }
 
-void set_downloads_tab(bool queue) {
-    app.queue_focus = queue;
+void set_downloads_tab(DownloadsTab tab) {
+    app.downloads_tab = tab < DOWNLOADS_TAB_COUNT ? (uint8_t)tab : TAB_QUEUE;
     tab_known = true;
 }
 
@@ -346,7 +347,7 @@ static void focus_off_empty(void) {
     if (app.queue_count && app.queue_index >= app.queue_count) app.queue_index = app.queue_count - 1;
     if (!app.queue_count) app.queue_index = 0;
     if (app.saved_count && app.saved_index >= app.saved_count) app.saved_index = app.saved_count - 1;
-    if (now_focused() || !app.queue_focus || app.queue_count) return;
+    if (now_focused() || app.downloads_tab != TAB_QUEUE || app.queue_count) return;
     if (now_present()) now_focus = true;
 }
 
@@ -416,9 +417,29 @@ bool cancel_dialog_open(void) {
     return cancel_open;
 }
 
+/* HIST-1 «Очистити історію»: the hold-A dialog over «Історія». */
+static bool clear_open;
+
+void clear_history_ask(void) {
+    clear_open = history_count() > 0;
+}
+
+bool clear_history_open(void) {
+    return clear_open;
+}
+
+void clear_history_close(void) {
+    clear_open = false;
+}
+
+bool clear_history_confirm(void) {
+    clear_open = false;
+    return history_clear();
+}
+
 bool downloads_dialog_open(void) {
     drop_stale_cancel();
-    return cancel_open || delete_open;
+    return cancel_open || delete_open || clear_open;
 }
 
 void cancel_dialog_close(void) {

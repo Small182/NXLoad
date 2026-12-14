@@ -230,7 +230,7 @@ static bool load_download_queue_path(const char *path, bool *opened) {
         }
         atomic_store(&app.download.received, saved_active ? header.received : 0);
         atomic_store(&app.download.total, saved_active ? header.total : 0);
-        app.queue_focus = true;
+        app.downloads_tab = TAB_QUEUE;
     }
     free(items);
     fclose(file);

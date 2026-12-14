@@ -8,6 +8,7 @@
 #include "language.h"
 #include "app/auto_retry.h"
 #include "app/file_name.h"
+#include "app/history.h"
 #include "app/queue.h"
 #include "app/queue_file.h"
 #include "app/selection.h"
@@ -120,18 +121,19 @@ static void draw_tabs(void) {
     char queue[64], saved[64];
     snprintf(queue, sizeof(queue), tr("Черга · %zu"), app.queue_count + (now_present() ? 1 : 0));
     snprintf(saved, sizeof(saved), tr("Збережені · %zu"), app.saved_count);
+    /* HIST-1: «Історія» has no count: it is a record, not work to do. */
     int x = LEFT, middle = TABS_Y + 15;
     layout_box("glyph@f", x, TABS_Y, hint_glyph_width("L"), 30);
     x += draw_hint_glyph("L", x + hint_glyph_width("L"), TABS_Y, theme.text2) + 22;
-    const char *labels[2] = {queue, saved};
-    for (int i = 0; i < 2; ++i) {
-        bool active = (i == 0) == app.queue_focus;
+    const char *labels[DOWNLOADS_TAB_COUNT] = {queue, saved, tr("Історія")};
+    for (int i = 0; i < DOWNLOADS_TAB_COUNT; ++i) {
+        bool active = i == app.downloads_tab;
         int width = width_of(app.normal, labels[i]);
         layout_box("tab@f", x, TABS_Y, width, 39);
         text(app.normal, labels[i], x, middle - TTF_FontHeight(app.normal) / 2, width + 2,
              active ? theme.text : theme.text2);
         if (active) rect(x, TABS_Y + 36, width, 3, theme.accent);
-        x += width + (i ? 22 : 36);
+        x += width + (i + 1 < DOWNLOADS_TAB_COUNT ? 36 : 22);
     }
     draw_hint_glyph("R", x + hint_glyph_width("R"), TABS_Y, theme.text2);
 }
@@ -353,7 +355,7 @@ static void draw_progress_line(int x, int y, int right, unsigned stage, bool cop
 /* «Зараз»: the transfer that runs or is paused, or the error card (F1) when
  * it stopped on an error. Gone as soon as nothing runs: no stale card. */
 static void draw_now(void) {
-    bool failed = downloads_failed(), focused = app.queue_focus && now_focused();
+    bool failed = downloads_failed(), focused = app.downloads_tab == TAB_QUEUE && now_focused();
     SDL_Color fill = mix(focused ? theme.surface2 : theme.surface, theme.error, failed ? 12 : 0);
     round_rect(LEFT, CARD_Y, WIDTH, CARD_H, CORNER, fill);
     layout_box("card", LEFT, CARD_Y, WIDTH, CARD_H);
@@ -527,7 +529,7 @@ static void draw_queue(void) {
     size_t rows = rows_above_notice(top, now ? 3 : 6);
     text(app.small, "Далі в черзі", LEFT, label_y, 600, theme.text2);
     draw_marked(LEFT + WIDTH, label_y, queue_mark_count(), NULL);
-    bool rows_focused = app.queue_focus && !now_focused();
+    bool rows_focused = app.downloads_tab == TAB_QUEUE && !now_focused();
     size_t first = first_visible(app.queue_index, rows);
     for (size_t i = first; i < app.queue_count && i < first + rows; ++i)
         draw_queue_row(i, top + (int)(i - first) * ROW_PITCH, i + (now ? 2 : 1),
@@ -620,7 +622,7 @@ static void draw_saved(void) {
     int width = scroll ? WIDTH - 12 : WIDTH;
     size_t first = first_visible(app.saved_index, rows);
     for (size_t i = first; i < app.saved_count && i < first + rows; ++i)
-        draw_saved_row(i, SAVED_TOP + (int)(i - first) * ROW_PITCH, width, !app.queue_focus && i == app.saved_index);
+        draw_saved_row(i, SAVED_TOP + (int)(i - first) * ROW_PITCH, width, app.downloads_tab == TAB_SAVED && i == app.saved_index);
     if (scroll) {
         int track = (int)rows * ROW_PITCH - (ROW_PITCH - ROW_H);
         int thumb = SDL_max(24, track * (int)rows / (int)app.saved_count);
@@ -630,10 +632,104 @@ static void draw_saved(void) {
     }
 }
 
+/* HIST-1: the state mark of a history row, centred on (x, middle): a tick
+ * (done), a ring with «!» (failed, given up) or a ring with a dash
+ * (cancelled). */
+static void history_mark(int x, int middle, HistoryResult result) {
+    if (result == HISTORY_DONE) {
+        SDL_SetRenderDrawColor(app.renderer, theme.done.r, theme.done.g, theme.done.b, theme.done.a);
+        for (int d = -1; d <= 1; ++d) {
+            SDL_RenderDrawLine(app.renderer, x - 6, middle + d, x - 2, middle + 4 + d);
+            SDL_RenderDrawLine(app.renderer, x - 2, middle + 4 + d, x + 6, middle - 4 + d);
+        }
+        return;
+    }
+    SDL_Color ink = result == HISTORY_CANCELLED ? theme.text3 : theme.error;
+    icon_circle(x, middle, 9, 2, ink);
+    if (result == HISTORY_CANCELLED) {
+        rect(x - 4, middle - 1, 8, 2, ink);
+        return;
+    }
+    rect(x - 1, middle - 5, 2, 6, ink);
+    rect(x - 1, middle + 3, 2, 2, ink);
+}
+
+/* «Ферма мрії · Update v1.2.0» when the entry knows its game and kind, else
+ * the name it was queued with. */
+static void history_title(const HistoryEntry *entry, char *out, size_t size) {
+    if (!entry->game_title[0] || entry->kind < FILE_KIND_BASE || entry->kind > FILE_KIND_DLC) {
+        snprintf(out, size, "%s", entry->name);
+        return;
+    }
+    snprintf(out, size, "%.96s · %s%s%.23s", entry->game_title, row_kinds[entry->kind],
+             entry->version[0] ? " " : "", entry->version);
+}
+
+/* What happened, in the row's second line («Скасовано», the failure). */
+static const char *history_result_text(const HistoryEntry *entry) {
+    switch (entry->result) {
+    case HISTORY_DONE: return tr("Завершено");
+    case HISTORY_CANCELLED: return tr("Скасовано");
+    case HISTORY_GAVE_UP: return tr("Не вдалося після 10 спроб");
+    default: return entry->reason[0] ? tr_result(entry->reason) : tr("Не вдалося");
+    }
+}
+
+static void draw_history_row(const HistoryEntry *entry, int y, int width, bool focused) {
+    round_rect(LEFT, y, width, ROW_H, CORNER, focused ? theme.surface2 : theme.surface);
+    layout_box("row/list", LEFT, y, width, ROW_H);
+    if (focused) focus_ring(LEFT, y, width, ROW_H, CORNER);
+    int middle = y + ROW_H / 2, x = LEFT + 20;
+    history_mark(x + 10, middle, (HistoryResult)entry->result);
+    x += 44;
+    char size[32] = "";
+    if (entry->bytes) format_bytes(size, sizeof(size), entry->bytes);
+    int size_x = LEFT + width - 20 - SIZE_ROOM;
+    if (size[0]) right_text(app.normal, size, size_x, middle - TTF_FontHeight(app.normal) / 2, SIZE_ROOM, theme.text2);
+    int room = size_x - 24 - x;
+    char title[CATALOG_TEXT + 64], when[48] = "";
+    history_title(entry, title, sizeof(title));
+    text(app.normal, cut_middle(app.normal, title, room), x, y + 6, room + 4, focused ? theme.text : theme.text2);
+    /* «сьогодні о 14:05 · Скасовано»: the failure in the error colour. */
+    bool failed = entry->result == HISTORY_FAILED || entry->result == HISTORY_GAVE_UP;
+    if (when_text((time_t)entry->at, true, when, sizeof(when))) strcat(when, " · ");
+    int when_width = SDL_min(width_of(app.small, when), room);
+    text(app.small, when, x, y + 36, when_width + 2, theme.text3);
+    text(app.small, history_result_text(entry), x + when_width, y + 36, room - when_width,
+         failed ? (focused ? theme.text : theme.error) : theme.text3);
+}
+
+static void draw_history(void) {
+    size_t count = history_count();
+    if (!count) {
+        centered_text(app.normal, "Історія порожня", LEFT, 300, WIDTH, theme.text2);
+        return;
+    }
+    /* Where the other tabs have the card or the microSD bar: how full the
+     * record is (the oldest entry leaves at the cap). */
+    char line[64];
+    snprintf(line, sizeof(line), tr("Записів: %zu з %d"), count, DOWNLOAD_HISTORY_LIMIT);
+    text(app.small, line, LEFT, CARD_Y + 22 - TTF_FontHeight(app.small) / 2, 600, theme.text2);
+    size_t rows = rows_above_notice(SAVED_TOP, SAVED_ROWS), focus = history_focus();
+    bool scroll = count > rows;
+    int width = scroll ? WIDTH - 12 : WIDTH;
+    size_t first = first_visible(focus, rows);
+    for (size_t i = first; i < count && i < first + rows; ++i)
+        draw_history_row(history_entry(i), SAVED_TOP + (int)(i - first) * ROW_PITCH, width, i == focus);
+    if (scroll) {
+        int track = (int)rows * ROW_PITCH - (ROW_PITCH - ROW_H);
+        int thumb = SDL_max(24, track * (int)rows / (int)count);
+        int top = (int)((double)(track - thumb) * first / (count - rows));
+        rect(LEFT + WIDTH - 4, SAVED_TOP + top, 4, thumb, theme.text3);
+        layout_box("scrollbar", LEFT + WIDTH - 4, SAVED_TOP, 4, track);
+    }
+}
+
 void draw_downloads(void) {
     draw_tabs();
-    if (app.queue_focus) draw_queue();
-    else draw_saved();
+    if (app.downloads_tab == TAB_QUEUE) draw_queue();
+    else if (app.downloads_tab == TAB_SAVED) draw_saved();
+    else draw_history();
     const char *notice = downloads_notice();
     /* The notice stops before the toast stack (§2.11). */
     int notice_width = toast_visible() ? SDL_min(WIDTH, toast_left(TOAST_RIGHT) - LEFT - 18) : WIDTH;

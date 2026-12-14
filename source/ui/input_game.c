@@ -191,7 +191,7 @@ void game_page_settle(void) {
         /* «Інше джерело»: the same kind (and version) in the next source
          * after the failed one, in source order. */
         bool waiting = false;
-        for (unsigned step = 1; step < CATALOG_SOURCE_COUNT && app.game_want.pending; ++step) {
+        for (unsigned step = app.game_want.same ? 0 : 1; step < CATALOG_SOURCE_COUNT && app.game_want.pending; ++step) {
             unsigned s = (app.game_want.from + step) % CATALOG_SOURCE_COUNT;
             if (cards[s].state == GAME_CARD_LOADING) { waiting = true; break; }
             if (cards[s].state != GAME_CARD_READY) continue;

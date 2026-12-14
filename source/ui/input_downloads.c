@@ -20,6 +20,7 @@
 #include "ui/input_library.h"
 #include "ui/screen_downloads.h"
 #include "app/favorites.h"
+#include "app/history.h"
 #include "app/view.h"
 
 void input_download_choice(u64 buttons) {
@@ -33,7 +34,7 @@ void input_download_choice(u64 buttons) {
         game_batch_cancel();
         if (result == DIALOG_ACTION) {
             open_downloads();
-            set_downloads_tab(false);
+            set_downloads_tab(TAB_SAVED);
         }
         return;
     }
@@ -65,6 +66,16 @@ void input_downloads_dialog(u64 buttons) {
         }
         return;
     }
+    if (clear_history_open()) {
+        switch (dialog_input(downloads_dialog(), buttons)) {
+        case DIALOG_ACTION:
+            if (!clear_history_confirm()) toast_show(TOAST_ERROR, tr("Не вдалося зберегти історію"), NULL, NULL);
+            break;
+        case DIALOG_BACK: clear_history_close(); break;
+        default: break;
+        }
+        return;
+    }
     bool deleting = delete_dialog_open();
     switch (dialog_input(downloads_dialog(), buttons)) {
     case DIALOG_ACTION:
@@ -83,7 +94,7 @@ void input_downloads_dialog(u64 buttons) {
  * opens DBI, and elsewhere it is another key. */
 static bool undo_key_live(void) {
     /* ZL undoes only on the queue side of Downloads, with nothing over it. */
-    return app.screen == DOWNLOADS && !app.settings_open && !panel_open() && app.queue_focus;
+    return app.screen == DOWNLOADS && !app.settings_open && !panel_open() && app.downloads_tab == TAB_QUEUE;
 }
 
 static void queue_side_y(void) {
@@ -115,28 +126,66 @@ void downloads_undo(void) {
     }
 }
 
-/* «Інше джерело» (R5b): the failed item's game page, focused on the same
- * kind (and version) in the next source; the item stays until Y. */
-static void other_source(void) {
-    const DownloadRequest *r = &app.active_transfer;
+/* The game page of game_key, focused on the same kind (and version): in the
+ * next source after `catalog` («Інше джерело»), or from it on (same, HIST-1
+ * «Історія»). catalog is CatalogSource + 1, 0 when unknown. */
+static void open_game_at(const char *game_key, uint8_t catalog, uint8_t kind, const char *version, bool same) {
     char key[CATALOG_TEXT];
-    for (size_t i = 0; i < app.entry_count; ++i) {
+    for (size_t i = 0; game_key[0] && i < app.entry_count; ++i) {
         make_favorite_key(key, entry_title(&app.entries[i]));
-        if (strcmp(key, r->game_key)) continue;
+        if (strcmp(key, game_key)) continue;
         open_game(&app.entries[i]);
         app.game_want.pending = app.game_want.back = true;
-        app.game_want.from = (uint8_t)(r->catalog - 1);
-        app.game_want.kind = r->kind;
-        snprintf(app.game_want.version, sizeof(app.game_want.version), "%s", r->version);
+        app.game_want.same = same;
+        app.game_want.from = (uint8_t)(catalog ? catalog - 1 : 0);
+        app.game_want.kind = kind;
+        snprintf(app.game_want.version, sizeof(app.game_want.version), "%s", version);
         return;
     }
     toast_show(TOAST_INFO, tr("Гру не знайдено в каталозі"), NULL, NULL);
 }
 
+/* «Інше джерело» (R5b): the failed item's game page, focused on the same
+ * kind (and version) in the next source; the item stays until Y. */
+static void other_source(void) {
+    const DownloadRequest *r = &app.active_transfer;
+    open_game_at(r->game_key, r->catalog, r->kind, r->version, false);
+}
+
+/* HIST-1 «Історія»: A opens the entry's game page, Y takes the entry away
+ * at once (a record only, no file goes), Up/Down move. */
+static void input_history(u64 buttons) {
+    size_t count = history_count();
+    if (!count) return;
+    if (buttons & HidNpadButton_Y) {
+        if (!history_remove(history_focus())) toast_show(TOAST_ERROR, tr("Не вдалося зберегти історію"), NULL, NULL);
+        return;
+    }
+    set_history_focus(move(history_focus(), count, buttons));
+    if (buttons & HidNpadButton_A) {
+        const HistoryEntry *entry = history_entry(history_focus());
+        open_game_at(entry->game_key, entry->catalog, entry->kind, entry->version, true);
+    }
+}
+
+/* R4 tabs, HIST-1 three of them: L / Left one to the left, R / Right one to
+ * the right, stopping at the ends (R9-d leaves horizontal moves as they
+ * were: no wrap, like the settings tabs). */
+static void step_tab(int step) {
+    int next = (int)app.downloads_tab + step;
+    if (next >= 0 && next < DOWNLOADS_TAB_COUNT) set_downloads_tab((DownloadsTab)next);
+}
+
 void input_downloads(u64 buttons) {
-    bool queue_side = app.queue_focus;
+    bool queue_side = app.downloads_tab == TAB_QUEUE;
     if (buttons & HidNpadButton_B) {
         app.screen = app.previous;
+        return;
+    }
+    if (app.downloads_tab == TAB_HISTORY) {
+        if (buttons & (left_buttons | HidNpadButton_L)) step_tab(-1);
+        else if (buttons & (right_buttons | HidNpadButton_R)) step_tab(1);
+        else input_history(buttons);
         return;
     }
     if ((buttons & HidNpadButton_A) && queue_side) {
@@ -189,10 +238,11 @@ void input_downloads(u64 buttons) {
         }
         return;
     }
-    /* R4 tabs: «Черга» on the left (L, Left), «Збережені» on the right (R, Right). */
-    if (buttons & (left_buttons | HidNpadButton_L)) set_downloads_tab(true);
-    if (buttons & (right_buttons | HidNpadButton_R)) set_downloads_tab(false);
-    queue_side = app.queue_focus;
+    /* R4 tabs: «Черга», «Збережені», «Історія» left to right. */
+    if (buttons & (left_buttons | HidNpadButton_L)) step_tab(-1);
+    else if (buttons & (right_buttons | HidNpadButton_R)) step_tab(1);
+    if (app.downloads_tab == TAB_HISTORY) return;
+    queue_side = app.downloads_tab == TAB_QUEUE;
     if (queue_side && now_focused()) {
         /* The header takes no focus (R1-3). «Зараз» is the first row: a
          * fresh Up wraps to the last queued file (R9-d). */
@@ -207,15 +257,15 @@ void input_downloads(u64 buttons) {
     }
     /* Up from the first queued file goes to «Зараз»; a fresh Down from the
      * last one wraps to it (R9-d). Without «Зараз», move() wraps. */
-    if (app.queue_focus && now_present() &&
+    if (queue_side && now_present() &&
         (((buttons & up_buttons) && !app.queue_index) ||
          ((buttons & down_buttons) && app.queue_index + 1 >= app.queue_count && !held_repeat()))) {
         set_now_focus(true);
         return;
     }
-    if (app.queue_focus) app.queue_index = move(app.queue_index, app.queue_count, buttons);
+    if (queue_side) app.queue_index = move(app.queue_index, app.queue_count, buttons);
     else app.saved_index = move(app.saved_index, app.saved_count, buttons);
-    if ((buttons & HidNpadButton_A) && !app.queue_focus && app.saved_count) {
+    if ((buttons & HidNpadButton_A) && !queue_side && app.saved_count) {
         const char *selected_file = app.saved[app.saved_index].file;
         /* M5: the marked packages, else the focused one; an archive opens
          * the unpack choice as before; NSZ and others go to DBI. */

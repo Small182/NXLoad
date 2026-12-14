@@ -6,6 +6,7 @@
 
 #include "language.h"
 #include "app/favorites.h"
+#include "app/history.h"
 #include "app/queue.h"
 #include "app/queue_file.h"
 #include "app/power.h"
@@ -38,7 +39,7 @@
 enum item {
     ITEM_SETTINGS, ITEM_FILTERS, ITEM_SEARCH, ITEM_REFRESH, ITEM_DOWNLOADS,
     ITEM_FAVORITE, ITEM_PAUSE, ITEM_QUEUE_Y, ITEM_UP, ITEM_DOWN, ITEM_UNDO, ITEM_MARK_ALL, ITEM_INVERT,
-    ITEM_SAVED_A, ITEM_SAVED_Y, ITEM_SAVED_ZL, ITEM_RETRY, ITEM_RETRY_HERE,
+    ITEM_SAVED_A, ITEM_SAVED_Y, ITEM_SAVED_ZL, ITEM_RETRY, ITEM_RETRY_HERE, ITEM_HISTORY_Y, ITEM_CLEAR_HISTORY,
     ITEM_SCREEN_OFF, ITEM_UPDATE, ITEM_EXIT,
 };
 
@@ -92,7 +93,7 @@ static void refocus(const enum item *list, size_t count) {
 }
 
 static bool queue_side(void) {
-    return app.queue_focus;
+    return app.downloads_tab == TAB_QUEUE;
 }
 
 /* Вище / Нижче: only for a waiting row under the panel («Далі в черзі»). */
@@ -172,6 +173,13 @@ static size_t items(enum item *list, size_t *nxload) {
             list[n++] = ITEM_MARK_ALL;
             list[n++] = ITEM_INVERT;
         }
+    } else if (app.screen == DOWNLOADS && app.downloads_tab == TAB_HISTORY) {
+        /* HIST-1: Y of the footer and the clear (A on the row opens the
+         * game page: a move, not an action). */
+        if (history_count()) {
+            list[n++] = ITEM_HISTORY_Y;
+            list[n++] = ITEM_CLEAR_HISTORY;
+        }
     } else if (app.screen == DOWNLOADS && !app.saved_count) {
         /* «Збережені» is empty: only the undo, if any. */
         if (undo_count()) list[n++] = ITEM_UNDO;
@@ -213,6 +221,8 @@ static const char *label(enum item item) {
     case ITEM_RETRY: return "Повторити перевірку джерела";
     case ITEM_RETRY_HERE: return "Повторити з цього джерела";
     case ITEM_INVERT: return "Обернути позначки";
+    case ITEM_HISTORY_Y: return "Прибрати з історії";
+    case ITEM_CLEAR_HISTORY: return "Очистити історію…";
     case ITEM_SAVED_A: return "Встановити / розпакувати";
     case ITEM_SAVED_Y: return "Видалити з картки…";
     case ITEM_SAVED_ZL: return "Відкрити DBI…";
@@ -231,7 +241,7 @@ static const char *glyph(enum item item) {
     case ITEM_PAUSE: return "A";
     case ITEM_SEARCH: return "X";
     case ITEM_DOWNLOADS: return "ZR";
-    case ITEM_QUEUE_Y: case ITEM_SAVED_Y: return "Y";
+    case ITEM_QUEUE_Y: case ITEM_SAVED_Y: case ITEM_HISTORY_Y: return "Y";
     case ITEM_MARK_ALL: return "ZR + X";
     case ITEM_SAVED_A: return "A";
     case ITEM_SCREEN_OFF: return "−";
@@ -287,7 +297,8 @@ static void act(enum item item) {
         else input_library(HidNpadButton_Y);
         break;
     case ITEM_PAUSE: input_downloads(HidNpadButton_A); break;
-    case ITEM_QUEUE_Y: case ITEM_SAVED_Y: input_downloads(HidNpadButton_Y); break;
+    case ITEM_QUEUE_Y: case ITEM_SAVED_Y: case ITEM_HISTORY_Y: input_downloads(HidNpadButton_Y); break;
+    case ITEM_CLEAR_HISTORY: clear_history_ask(); break;
     case ITEM_UNDO: downloads_undo(); break;
     case ITEM_SAVED_ZL: input_downloads(HidNpadButton_ZL); break;
     case ITEM_SAVED_A: input_downloads(HidNpadButton_A); break;
@@ -331,7 +342,7 @@ void draw_panel(void) {
     layout_box("layer", PANEL_LEFT, 0, PANEL_WIDTH, 720);
 
     const char *screen = app.screen == LIBRARY ? "Каталог" : app.screen == GAME ? "Гра" :
-                         queue_side() ? "Черга" : "Збережені";
+                         queue_side() ? "Черга" : app.downloads_tab == TAB_HISTORY ? "Історія" : "Збережені";
     int x = PANEL_LEFT + 24, width = PANEL_WIDTH - 48;
     /* A list longer than the room scrolls up just enough to show the focused
      * row whole; a row or header not fully in the room is not drawn. */

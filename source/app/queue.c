@@ -146,7 +146,7 @@ static void launch_next_transfer(void) {
     size_t next = next_runnable();
     if (next >= app.queue_count) return;
     /* Focus follows the item: the focused row that starts takes it to «Зараз». */
-    if (app.queue_focus && app.queue_index == next) set_now_focus(true);
+    if (app.downloads_tab == TAB_QUEUE && app.queue_index == next) set_now_focus(true);
     app.active_transfer = app.queue[next];
     take_queued(next);
     start_active_transfer();
@@ -276,7 +276,7 @@ static const char *enqueue(const DownloadRequest *request, bool jump) {
         return "Додано до черги";
     }
     bool app_update = request->app_update;
-    if (!app_update) set_downloads_tab(true);
+    if (!app_update) set_downloads_tab(TAB_QUEUE);
     launch_next_transfer();
     if (!app_update && jump) {
         app.notice[0] = 0;

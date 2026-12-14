@@ -32,6 +32,7 @@
 #include "unpack.h"
 #include "updater.h"
 #include "trailers.h"
+#include "app/history.h"
 #include "app/app.h"
 #include "app/auto_retry.h"
 #include "ui/draw.h"
@@ -258,7 +259,7 @@ void draw(void) {
         /* Design §2.7: X marks, Y acts on the marked rows (else the focused
          * one), ZL puts back what Y took off the queue. */
         char legend[768], y_text[96], zl_text[96] = "";
-        bool queue_side = app.queue_focus;
+        bool queue_side = app.downloads_tab == TAB_QUEUE;
         if (queue_side) {
             /* Whole keys, so check_lang sees them: «A  Пауза», «A  Продовжити», «A  Інше джерело»,
              * «A  Повторити». */
@@ -282,6 +283,13 @@ void draw(void) {
                      tr("B  Назад"), markable ? "    " : "", markable ? tr("X  Позначити") : "",
                      y_text[0] ? "    " : "", y_text,
                      zl_text[0] ? "    " : "", zl_text, tr("+  Опції"));
+        } else if (app.downloads_tab == TAB_HISTORY) {
+            /* HIST-1: A opens the entry's game page, Y takes the entry away. */
+            if (history_count())
+                snprintf(legend, sizeof(legend), "%s    %s    %s    %s", tr("A  Відкрити гру"), tr("B  Назад"),
+                         tr("Y  Прибрати"), tr("+  Опції"));
+            else
+                snprintf(legend, sizeof(legend), "%s    %s", tr("B  Назад"), tr("+  Опції"));
         } else if (!app.saved_count) {
             /* An empty «Збережені»: nothing to act on, only the way back. */
             snprintf(legend, sizeof(legend), "%s    %s", tr("B  Назад"), tr("+  Опції"));

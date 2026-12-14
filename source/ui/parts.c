@@ -3,11 +3,13 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #include "language.h"
 #include "app/app.h"
 #include "ui/dialog.h"
 #include "ui/draw.h"
+#include "platform/wall_clock.h"
 
 /* Small drawing parts shared by the downloads screen and the game page
  * (moved out of screen_downloads.c in R5, unchanged). */
@@ -126,4 +128,21 @@ int draw_paragraph(const char *paragraph, int x, int y, int width, SDL_Color ink
         y += step;
     }
     return y;
+}
+
+/* «сьогодні о 09:12», «учора о 09:12» or «05.12.2026» (with_time: «05.12.2026
+ * · 09:12»); false if unknown. Moved from screen_settings.c for HIST-1. */
+bool when_text(time_t when, bool with_time, char *out, size_t size) {
+    WallTime at, today, yesterday;
+    time_t now = time(NULL);
+    if (!wall_clock(when, &at)) return false;
+    if (wall_clock(now, &today) && wall_same_day(&at, &today))
+        snprintf(out, size, tr("сьогодні о %02d:%02d"), at.hour, at.minute);
+    else if (wall_clock(now - 24 * 60 * 60, &yesterday) && wall_same_day(&at, &yesterday))
+        snprintf(out, size, tr("учора о %02d:%02d"), at.hour, at.minute);
+    else if (with_time)
+        snprintf(out, size, "%02d.%02d.%04d · %02d:%02d", at.day, at.month, at.year, at.hour, at.minute);
+    else
+        snprintf(out, size, "%02d.%02d.%04d", at.day, at.month, at.year);
+    return true;
 }

@@ -1,6 +1,8 @@
 #ifndef NXLOAD_UI_PARTS_H
 #define NXLOAD_UI_PARTS_H
 
+#include <time.h>
+
 #include "app/app.h"
 
 /* Small drawing parts shared by the downloads screen and the game page. */
@@ -18,5 +20,8 @@ const char *host_label(GameFileSource source);
 /* Splits a paragraph (a language.c key, through tr()) into lines of WIDTH in
  * the dialog body font; returns the y below the last line. */
 int draw_paragraph(const char *paragraph, int x, int y, int width, SDL_Color ink);
+/* «сьогодні о 09:12», «учора о 09:12», else the date (with_time: and the
+ * time); false when the clock cannot say. */
+bool when_text(time_t when, bool with_time, char *out, size_t size);
 
 #endif

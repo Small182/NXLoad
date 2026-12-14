@@ -8,6 +8,7 @@
 #include "language.h"
 #include "storage.h"
 #include "updater.h"
+#include "app/history.h"
 #include "app/queue.h"
 #include "app/saved.h"
 #include "app/units.h"
@@ -427,7 +428,20 @@ static const Dialog *install_dialog(void) {
     return &m5_dialog;
 }
 
+/* HIST-1: «Очистити історію» (a record only: no file on the card goes). */
+static const Dialog *clear_history_dialog(void) {
+    static char lead[96];
+    static Dialog dialog;
+    snprintf(lead, sizeof(lead), tr("Записів: %zu. Файли на картці залишаться."), history_count());
+    dialog = (Dialog){
+        .kind = DIALOG_MICROSD, .title = "Очистити історію?", .lines = {lead},
+        .back = "Ні", .action = "Очистити · утримуй A",
+    };
+    return &dialog;
+}
+
 const Dialog *downloads_dialog(void) {
+    if (clear_history_open()) return clear_history_dialog();
     if (saved_install_open()) return install_dialog();
     return delete_dialog_open() ? delete_dialog() : cancel_dialog();
 }

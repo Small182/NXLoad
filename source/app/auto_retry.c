@@ -95,7 +95,9 @@ void retry_pump(uint64_t now) {
         if (!app.download_busy) retry.waiting = false;
         return;
     }
-    if (now < retry.due || dialog_open() || app.close) return;
+    /* A staged NXLoad update installs first; while the update downloads,
+     * the parked item is not the app's to start. */
+    if (now < retry.due || dialog_open() || app.close || app.update_ready || app.update_parked_download) return;
     retry.waiting = false;
     retry.fired = true;
     start_active_transfer();

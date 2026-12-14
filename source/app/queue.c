@@ -210,9 +210,16 @@ bool retry_failed_row(size_t index) {
     if (index >= app.queue_count || !app.queue[index].failed) return false;
     DownloadRequest row = app.queue[index];
     row.failed = 0;
-    memmove(&app.queue[1], &app.queue[0], index * sizeof(app.queue[0]));
-    app.queue[0] = row;
-    app.queue_index = 0;
+    /* Its old reason goes: a new failure brings its own. */
+    const uint32_t key = row_key(&row);
+    for (size_t i = 0; i < DOWNLOAD_QUEUE_LIMIT; ++i)
+        if (failed_reasons[i].key == key) failed_reasons[i].text[0] = 0;
+    /* While NXLoad updates itself, queue[0] is the parked download that
+     * comes back after the update: the row goes right after it. */
+    const size_t at = app.update_parked_download && index > 0 ? 1 : 0;
+    memmove(&app.queue[at + 1], &app.queue[at], (index - at) * sizeof(app.queue[0]));
+    app.queue[at] = row;
+    app.queue_index = at;
     log_info("queue: failed row back, %s", source_name(&row));
     if (!app.download_busy && !app.download_paused) {
         launch_next_transfer();
@@ -338,7 +345,9 @@ void finish_download(void) {
             gave_up = retry_after_finish(SDL_GetTicks64(), host);
             if (gave_up) {
                 app.download.result = RETRY_GAVE_UP_TEXT;
-                app.download_paused = false;  /* DEF-34: it becomes a failed row */
+                /* DEF-34: it becomes a failed row; in a full queue there is
+                 * no room for one, so it stays paused, as it was before. */
+                if (app.queue_count < DOWNLOAD_QUEUE_LIMIT) app.download_paused = false;
             }
         }
         {

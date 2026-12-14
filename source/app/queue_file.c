@@ -218,8 +218,10 @@ static bool load_download_queue_path(const char *path, bool *opened) {
         }
         bool saved_active = header.has_active && active == 0;
         app.queue_count = 0;
+        /* A file of LIMIT+1 items, all failed, has one more row than the
+         * queue holds: the last one is dropped. */
         for (size_t i = 0; i < header.count; ++i)
-            if (i != active) app.queue[app.queue_count++] = items[i];
+            if (i != active && app.queue_count < DOWNLOAD_QUEUE_LIMIT) app.queue[app.queue_count++] = items[i];
         if (active < header.count) {
             app.active_transfer = items[active];
             app.download_paused = true;

@@ -10,6 +10,7 @@
 #include "settings.h"
 #include "platform/thread.h"
 #include "app/app.h"
+#include "app/auto_retry.h"
 #include "app/game_page.h"
 #include "app/queue.h"
 #include "app/transfer_state.h"
@@ -142,6 +143,7 @@ void finish_jobs(void) {
     finish_update_check();
     finish_catalog_jobs();
     finish_download();
+    retry_pump(SDL_GetTicks64());
     update_download_speed();
     continue_queue();
 }

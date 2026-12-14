@@ -33,6 +33,7 @@
 #include "updater.h"
 #include "trailers.h"
 #include "app/app.h"
+#include "app/auto_retry.h"
 #include "ui/draw.h"
 #include "ui/hints.h"
 #include "ui/widgets.h"
@@ -267,6 +268,7 @@ void draw(void) {
             bool with_data;
             size_t count = queue_set_preview(&with_data);
             if (!count) y_text[0] = 0;
+            else if (retry_waiting() && queue_y_hits_now()) snprintf(y_text, sizeof(y_text), "%s", tr("Y  Зупинити повтор"));
             else if (with_data) snprintf(y_text, sizeof(y_text), "%s", tr("Y  Скасувати…"));
             else if (count == 1) snprintf(y_text, sizeof(y_text), "%s", tr("Y  Прибрати"));
             else snprintf(y_text, sizeof(y_text), tr("Y  Прибрати %zu"), count);

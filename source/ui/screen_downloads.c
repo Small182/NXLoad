@@ -6,6 +6,7 @@
 
 #include "fichier.h"
 #include "language.h"
+#include "app/auto_retry.h"
 #include "app/file_name.h"
 #include "app/queue_file.h"
 #include "app/selection.h"
@@ -43,7 +44,8 @@ bool downloads_failed(void) {
 
 size_t downloads_other_sources(void) {
     const DownloadRequest *r = &app.active_transfer;
-    return downloads_failed() && r->game_key[0] && r->catalog ? r->alternatives : 0;
+    /* RETRY-1: during the countdown A starts the same source again. */
+    return downloads_failed() && !retry_waiting() && r->game_key[0] && r->catalog ? r->alternatives : 0;
 }
 
 const char *downloads_a_word(void) {
@@ -371,7 +373,14 @@ static void draw_now(void) {
         icon_circle(x + 9, CARD_Y + 30, 9, 2, alarm);
         rect(x + 8, CARD_Y + 24, 2, 8, alarm);
         rect(x + 8, CARD_Y + 34, 2, 2, alarm);
-        text(app.small, "Не вдалося", x + 26, CARD_Y + 30 - small / 2, 300, alarm);
+        char state[96] = "Не вдалося";
+        int state_room = 300;
+        if (retry_waiting()) {
+            snprintf(state, sizeof(state), tr("Повтор через %u с · спроба %u з %u"),
+                     retry_seconds_left(SDL_GetTicks64()), retry_attempt(), RETRY_ATTEMPTS);
+            state_room = right - x - 26 - action_room;
+        }
+        text(app.small, state, x + 26, CARD_Y + 30 - small / 2, state_room, alarm);
     } else {
         const char *state = app.download_paused ? "на паузі" : stage == 2 ? "встановлюється" :
                             stage == 1 ? "розпаковується" : "завантажується";

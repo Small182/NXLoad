@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "language.h"
+#include "app/auto_retry.h"
 #include "app/file_name.h"
 #include "app/pipeline.h"
 #include "app/queue_file.h"
@@ -244,6 +245,13 @@ void finish_download(void) {
             app.download_paused = false;
             app.download.result = "Download cancelled";
         }
+        bool gave_up = false;
+        if (!finished_update) {
+            char host[33];
+            url_host(app.active_transfer.url, host, sizeof(host));
+            gave_up = retry_after_finish(SDL_GetTicks64(), host);
+            if (gave_up) app.download.result = RETRY_GAVE_UP_TEXT;
+        }
         {
             const char *result = app.download.result ? app.download.result : "";
             const char *state = app.download_paused ? "paused" :
@@ -284,6 +292,8 @@ void finish_download(void) {
                 toast_show(TOAST_ERROR, tr_result(app.download.result), NULL, NULL);
             }
         }
+        /* RETRY-1: no toast per attempt, one when the attempts run out. */
+        if (gave_up) toast_show(TOAST_ERROR, tr_result(app.download.result), NULL, NULL);
         if (app.queue_count && !finished_update && !app.download.keep_queued)
             snprintf(app.notice, sizeof(app.notice), tr("Попереднє: %.170s"), tr_result(app.download.result));
     }

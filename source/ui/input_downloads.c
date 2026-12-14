@@ -8,6 +8,7 @@
 #include "ui/input.h"
 #include "app/queue_file.h"
 #include "app/transfer_state.h"
+#include "app/auto_retry.h"
 #include "app/queue.h"
 #include "app/update_flow.h"
 #include "app/saved.h"
@@ -87,6 +88,13 @@ static bool undo_key_live(void) {
 
 static void queue_side_y(void) {
     char toast[256];
+    /* RETRY-1: Y during the countdown stops the attempts; the item stays
+     * paused with «A — повторити» and nothing is deleted. */
+    if (retry_waiting() && queue_y_hits_now()) {
+        retry_stop();
+        toast_show(TOAST_INFO, tr("Автоповтор зупинено"), NULL, NULL);
+        return;
+    }
     if (queue_y(toast, sizeof(toast))) return;
     if (toast[0]) {
         toast_show(TOAST_INFO, toast, "ZL", tr("Повернути"));

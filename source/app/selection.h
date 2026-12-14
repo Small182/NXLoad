@@ -50,6 +50,8 @@ void forget_shown_bytes(void);
 /* What Y on the queue side would do now, for the footer: rows in the set and
  * whether any has data. */
 size_t queue_set_preview(bool *with_data);
+/* RETRY-1: Y would act on «Зараз» (no marks; «Зараз» focused or alone). */
+bool queue_y_hits_now(void);
 
 /* Y on the queue side. Without data the set leaves the queue at once and
  * Y returns false with the toast text in `toast`; with data it opens M3 or

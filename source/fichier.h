@@ -40,6 +40,9 @@ typedef struct {
     bool keep_queued;
     // Set by the worker before it unpacks a downloaded file (keep_local_stage).
     bool stage_archive;
+    // RETRY-1: keep_queued for a network cause (not a microSD write); the
+    // main loop may start the transfer again by itself (app/auto_retry.h).
+    bool keep_network;
     int curl_code;     // the failing curl code, for the log and net_failure_classify
     char message[192]; // a formatted result text; result may point here
     bool megaup;

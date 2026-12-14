@@ -275,6 +275,13 @@ static bool now_is_local(void) {
            (app.download_busy && transfer_stage() != 0);
 }
 
+bool queue_y_hits_now(void) {
+    DownloadRequest set[DOWNLOAD_QUEUE_LIMIT];
+    bool has_now;
+    queue_set(set, &has_now);
+    return has_now;
+}
+
 size_t queue_set_preview(bool *with_data) {
     DownloadRequest set[DOWNLOAD_QUEUE_LIMIT];
     bool has_now;

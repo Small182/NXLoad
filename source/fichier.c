@@ -311,6 +311,7 @@ static bool open_partial(Transfer *t, bool buffered) {
 static void keep_failure(FichierJob *job, int code, long http, bool sd_write) {
     NetFailure failure = net_failure_classify(code, http, sd_write, job->message, sizeof(job->message));
     job->keep_queued = true;
+    job->keep_network = !sd_write;
     job->curl_code = code;
     job->http = http;
     if (!failure.text) failure.text = NET_TEXT_NETWORK;

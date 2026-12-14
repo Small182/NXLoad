@@ -313,7 +313,9 @@ const char *install_package(FichierJob *job, const char *path, InstallFormat for
     const char *filename = strrchr(path, '/');
     filename = filename ? filename + 1 : path;
     snprintf(job->tls_detail, sizeof(job->tls_detail), "%.127s", filename);
-    if (format == INSTALL_XCI) snprintf(job->dbi_file, sizeof(job->dbi_file), "%s", filename);
+    // INST-1 (decisions 8, 7a): DBI is offered for a package that failed with nothing installed;
+    // the end of this function clears it on success, cancel or once a part is on the card.
+    snprintf(job->dbi_file, sizeof(job->dbi_file), "%s", filename);
     job->install_summary = false;
     Package pkg = {.file = fopen(path, "rb")};
     if (!pkg.file) return "Не вдалося відкрити збережений пакет";
@@ -393,10 +395,7 @@ const char *install_package(FichierJob *job, const char *path, InstallFormat for
                                             job->tls_detail, sizeof(job->tls_detail));
         free(cnmt);
         cnmt = NULL;
-        if (error) {
-            if (format == INSTALL_NSP) snprintf(job->dbi_file, sizeof(job->dbi_file), "%s", filename);
-            goto done;
-        }
+        if (error) goto done;
         snprintf(job->tls_detail, sizeof(job->tls_detail), "%.127s", filename);
         for (size_t other = 0; other < m; ++other)
             if (metas[other].id == metas[m].id && metas[other].type == metas[m].type) {
@@ -551,7 +550,6 @@ done:
         snprintf(job->message, sizeof(job->message), tr("Встановлено %zu з %zu частин. %s: %s"),
                  done_parts, meta_count, tr(part_kind(current->type)), tr(error));
         error = job->message;
-        job->dbi_file[0] = 0;
     }
     fclose(pkg.file);
     plan_free_package(&pkg.plan);
@@ -561,6 +559,7 @@ done:
     free(metas);
     free(cnmt);
     free(buffer);
-    if ((!error && clean) || installed || cancelled) job->dbi_file[0] = 0;
+    // A failed part after others went on the card is a failed row that A retries, not a DBI offer.
+    if ((!error && clean) || installed || cancelled || (error && done_parts && current)) job->dbi_file[0] = 0;
     return clean ? error : "Встановлення перерване. Система не підтвердила очищення всіх записів.";
 }

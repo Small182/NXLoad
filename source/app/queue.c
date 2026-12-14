@@ -330,7 +330,8 @@ static bool finished_well(const FichierJob *job) {
     if (!job->result || atomic_load(&job->cancelled)) return false;
     if (fichier_job_saved(job)) return true;
     for (size_t i = 0; i < sizeof(good) / sizeof(good[0]); ++i)
-        if (!strncmp(job->result, good[i], strlen(good[i]))) return true;
+        if (!strncmp(job->result, good[i], strlen(good[i])) ||
+            !strncmp(job->result, tr(good[i]), strlen(tr(good[i])))) return true; // INST-1: install.c translates its summary
     return false;
 }
 

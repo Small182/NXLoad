@@ -106,9 +106,12 @@ typedef struct {
      * (file_name.h); format a QueueFormat. bytes 0 = unknown. game_key is the
      * catalogue key that opens the game's page (make_favorite_key), "" when
      * unknown; alternatives counts other sources with the same kind of file;
-     * catalog is the CatalogSource it came from plus one, 0 = unknown. */
+     * catalog is the CatalogSource it came from plus one, 0 = unknown.
+     * DEF-34: failed is 1 for a row that ended in a failure and waits in the
+     * queue for A (continue_queue() passes it by); it took a reserved byte,
+     * so the file format is the same. */
     uint8_t delete_nsp, kind, format, alternatives;
-    uint8_t catalog, reserved[3];
+    uint8_t catalog, failed, reserved[2];
     uint64_t bytes;
     char version[24];
     char game_key[CATALOG_TEXT];

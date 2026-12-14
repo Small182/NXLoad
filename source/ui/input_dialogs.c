@@ -7,6 +7,7 @@
 #include "ui/dialogs.h"
 #include "ui/input.h"
 #include "app/power.h"
+#include "app/queue.h"
 #include "app/update_flow.h"
 #include "app/transfer_state.h"
 
@@ -55,7 +56,7 @@ static bool scroll_update_details(int lines) {
 }
 
 static void open_installer(void) {
-    if (app.download_busy || app.queue_count) return;
+    if (app.download_busy || queue_runnable()) return;  /* DEF-34: failed rows do not wait */
     const char *paths[] = {
         "sdmc:/switch/DBI/DBI.nro", "sdmc:/switch/DBI.nro",
         "sdmc:/switch/DBI/dbi.nro", "sdmc:/switch/dbi.nro"

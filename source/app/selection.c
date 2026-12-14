@@ -99,6 +99,14 @@ void set_now_focus(bool focused) {
     now_focus = focused;
 }
 
+/* DEF-34: a row put in at `index` (a failed one, at the front): a focused row
+ * at or after it keeps its focus. */
+void queue_row_inserted(size_t index) {
+    if (app.queue_focus && !now_focus && app.queue_count > 1 && app.queue_index >= index &&
+        app.queue_index + 1 < app.queue_count)
+        ++app.queue_index;
+}
+
 bool queue_row_marked(size_t index) {
     if (index >= app.queue_count) return false;
     for (size_t i = 0; i < queue_mark_total; ++i)

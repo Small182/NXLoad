@@ -8,6 +8,7 @@
 #include "language.h"
 #include "app/auto_retry.h"
 #include "app/file_name.h"
+#include "app/queue.h"
 #include "app/queue_file.h"
 #include "app/selection.h"
 #include "app/transfer_state.h"
@@ -471,7 +472,19 @@ static void draw_queue_row(size_t i, int y, size_t number, bool focused) {
     int room = LEFT + WIDTH - 20 - right_width - 24 - x;
     uint64_t data = shown_row_bytes(row);
     SDL_Color ink = focused ? theme.text : theme.text2;
-    if (data) {
+    if (row->failed) {
+        /* DEF-34: a failed row: the error mark and why, on one line under
+         * the title; after a restart the reason is not known. */
+        SDL_Color alarm = focused ? theme.text : theme.error;
+        int line_y = y + 36, mark_y = line_y + TTF_FontHeight(app.small) / 2;
+        const char *reason = failed_row_reason(row);
+        text(app.normal, title, x, y + 6, room, ink);
+        icon_circle(x + 7, mark_y, 7, 2, alarm);
+        rect(x + 6, mark_y - 4, 2, 5, alarm);
+        rect(x + 6, mark_y + 2, 2, 2, alarm);
+        text(app.small, reason ? tr_result(reason) : tr("Не вдалося · A — повторити"), x + 22, line_y, room - 22,
+             alarm);
+    } else if (data) {
         char size[32], line[64];
         format_bytes(size, sizeof(size), data);
         snprintf(line, sizeof(line), tr("завантажено %s"), size);

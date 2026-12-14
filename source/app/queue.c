@@ -18,12 +18,25 @@
 
 static void launch_next_transfer(void);
 
+/* DEF-34: the first queued row that did not fail (queue_count when none). */
+static size_t next_runnable(void) {
+    size_t i = 0;
+    while (i < app.queue_count && app.queue[i].failed) ++i;
+    return i;
+}
+
+size_t queue_runnable(void) {
+    size_t n = 0;
+    for (size_t i = 0; i < app.queue_count; ++i) n += !app.queue[i].failed;
+    return n;
+}
+
 void continue_queue(void) {
     if (!app.download_busy) {
         // Install the staged updater before processing any queued downloads.
         // Their original order and paused state are already saved on microSD.
         if (app.update_ready) app.close = true;
-        else if (!app.download_paused && app.queue_count) launch_next_transfer();
+        else if (!app.download_paused && next_runnable() < app.queue_count) launch_next_transfer();
     }
 }
 
@@ -129,11 +142,84 @@ void start_active_transfer(void) {
 }
 
 static void launch_next_transfer(void) {
+    size_t next = next_runnable();
+    if (next >= app.queue_count) return;
     /* Focus follows the item: the focused row that starts takes it to «Зараз». */
-    if (app.queue_focus && !app.queue_index) set_now_focus(true);
-    app.active_transfer = app.queue[0];
-    take_queued(0);
+    if (app.queue_focus && app.queue_index == next) set_now_focus(true);
+    app.active_transfer = app.queue[next];
+    take_queued(next);
     start_active_transfer();
+}
+
+/* DEF-34: why a row failed, kept in memory only and found by the transfer
+ * (url, id, source and kind of step): after a restart a failed row has no
+ * reason and says «Не вдалося · A — повторити». The text is the job's own
+ * result, copied (the job's buffer is reused) and translated when drawn. */
+static struct {
+    uint32_t key;
+    char text[160];
+} failed_reasons[DOWNLOAD_QUEUE_LIMIT];
+static size_t failed_reason_next;
+
+static uint32_t row_key(const DownloadRequest *r) {
+    uint32_t hash = 2166136261u;
+    for (const char *p = r->url; *p; ++p) hash = (hash ^ (uint8_t)*p) * 16777619u;
+    hash = (hash ^ 0x1fu) * 16777619u;
+    for (const char *p = r->id; *p; ++p) hash = (hash ^ (uint8_t)*p) * 16777619u;
+    hash ^= (uint32_t)r->source << 24 ^ (uint32_t)r->unpack << 20 ^ (uint32_t)r->install_local << 16;
+    return hash ? hash : 1;
+}
+
+static void keep_failed_reason(const DownloadRequest *r, const char *text) {
+    uint32_t key = row_key(r);
+    size_t slot = DOWNLOAD_QUEUE_LIMIT;
+    for (size_t i = 0; i < DOWNLOAD_QUEUE_LIMIT && slot == DOWNLOAD_QUEUE_LIMIT; ++i)
+        if (failed_reasons[i].key == key) slot = i;
+    if (slot == DOWNLOAD_QUEUE_LIMIT) {
+        slot = failed_reason_next;
+        failed_reason_next = (failed_reason_next + 1) % DOWNLOAD_QUEUE_LIMIT;
+    }
+    failed_reasons[slot].key = key;
+    snprintf(failed_reasons[slot].text, sizeof(failed_reasons[slot].text), "%s", text ? text : "");
+}
+
+const char *failed_row_reason(const DownloadRequest *row) {
+    uint32_t key = row_key(row);
+    for (size_t i = 0; i < DOWNLOAD_QUEUE_LIMIT; ++i)
+        if (failed_reasons[i].key == key && failed_reasons[i].text[0]) return failed_reasons[i].text;
+    return NULL;
+}
+
+/* DEF-34: the item that ended in a failure stays as the queue's first row,
+ * marked failed; the queue goes on past it. A full queue keeps the old way
+ * (the item leaves, its toast says why). */
+static bool keep_failed_row(void) {
+    if (app.queue_count == DOWNLOAD_QUEUE_LIMIT) return false;
+    keep_failed_reason(&app.active_transfer, app.download.result);
+    DownloadRequest row = app.active_transfer;
+    row.failed = 1;
+    memmove(&app.queue[1], &app.queue[0], app.queue_count * sizeof(app.queue[0]));
+    app.queue[0] = row;
+    ++app.queue_count;
+    queue_row_inserted(0);
+    log_info("queue: failed row kept, %zu queued", app.queue_count);
+    return true;
+}
+
+bool retry_failed_row(size_t index) {
+    if (index >= app.queue_count || !app.queue[index].failed) return false;
+    DownloadRequest row = app.queue[index];
+    row.failed = 0;
+    memmove(&app.queue[1], &app.queue[0], index * sizeof(app.queue[0]));
+    app.queue[0] = row;
+    app.queue_index = 0;
+    log_info("queue: failed row back, %s", source_name(&row));
+    if (!app.download_busy && !app.download_paused) {
+        launch_next_transfer();
+        return true;
+    }
+    if (!save_download_queue()) strcpy(app.notice, "Не вдалося зберегти чергу завантажень");
+    return false;
 }
 
 bool same_transfer(const DownloadRequest *a, const DownloadRequest *b) {
@@ -250,7 +336,10 @@ void finish_download(void) {
             char host[33];
             url_host(app.active_transfer.url, host, sizeof(host));
             gave_up = retry_after_finish(SDL_GetTicks64(), host);
-            if (gave_up) app.download.result = RETRY_GAVE_UP_TEXT;
+            if (gave_up) {
+                app.download.result = RETRY_GAVE_UP_TEXT;
+                app.download_paused = false;  /* DEF-34: it becomes a failed row */
+            }
         }
         {
             const char *result = app.download.result ? app.download.result : "";
@@ -276,9 +365,16 @@ void finish_download(void) {
                     snprintf(app.notice, sizeof(app.notice), "%s", app.update_notice);
             }
         }
+        /* DEF-34: a final failure (or the attempts ran out) waits as a failed
+         * row. Not one whose file DBI is offered for: that dialog is its end. */
+        const bool offer_dbi = app.download.dbi_file[0] && !atomic_load(&app.download.cancelled);
+        const bool ended = !finished_update && !app.download_paused && app.download.result;
+        const bool failed_row = ended && !offer_dbi && !atomic_load(&app.download.cancelled) &&
+                                strcmp(app.download.result, "Download cancelled") &&
+                                !finished_well(&app.download) && keep_failed_row();
         if (!save_download_queue())
             strcpy(app.notice, "Не вдалося зберегти чергу завантажень");
-        if (app.download.dbi_file[0] && !atomic_load(&app.download.cancelled))
+        if (offer_dbi)
             offer_installer(app.download.dbi_file, app.download.result);
         refresh_saved();
         /* The card leaves on this frame (no stale «Зараз»): a toast tells how it ended. */
@@ -292,9 +388,12 @@ void finish_download(void) {
                 toast_show(TOAST_ERROR, tr_result(app.download.result), NULL, NULL);
             }
         }
-        /* RETRY-1: no toast per attempt, one when the attempts run out. */
-        if (gave_up) toast_show(TOAST_ERROR, tr_result(app.download.result), NULL, NULL);
-        if (app.queue_count && !finished_update && !app.download.keep_queued)
+        /* RETRY-1: no toast per attempt; the one above when they run out.
+         * DEF-34: «Попереднє» tells how the item that ended last ended, also
+         * the queue's last one; not a failed row's reason, which its row
+         * shows. A pause is not an end. */
+        if (failed_row) app.notice[0] = 0;
+        else if (ended)
             snprintf(app.notice, sizeof(app.notice), tr("Попереднє: %.170s"), tr_result(app.download.result));
     }
 }

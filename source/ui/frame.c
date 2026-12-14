@@ -265,6 +265,9 @@ void draw(void) {
             const char *word = downloads_a_word(), *a = "";
             if (word) a = !strcmp(word, "Пауза") ? "A  Пауза" : !strcmp(word, "Продовжити") ? "A  Продовжити" :
                           !strcmp(word, "Інше джерело") ? "A  Інше джерело" : "A  Повторити";
+            /* DEF-34: A on a failed row tries it again. */
+            if (!now_focused() && app.queue_index < app.queue_count && app.queue[app.queue_index].failed)
+                a = "A  Повторити";
             bool with_data;
             size_t count = queue_set_preview(&with_data);
             if (!count) y_text[0] = 0;
@@ -285,7 +288,7 @@ void draw(void) {
         } else {
             snprintf(legend, sizeof(legend), "%s    %s    %s    %s    %s    %s",
                      tr("A  Встановити / розпакувати"), tr("B  Назад"), tr("X  Позначити"), tr("Y  Видалити…"),
-                     tr(app.queue_count || app.download_busy ? "ZL  DBI після черги" : "ZL  Відкрити DBI"),
+                     tr(queue_runnable() || app.download_busy ? "ZL  DBI після черги" : "ZL  Відкрити DBI"),
                      tr("+  Опції"));
         }
         draw_help_footer(legend);

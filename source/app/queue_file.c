@@ -207,17 +207,27 @@ static bool load_download_queue_path(const char *path, bool *opened) {
     for (size_t i = 0; ok && i < header.count; ++i)
         if (!valid_download_request(&items[i])) ok = false;
     if (ok) {
-        size_t first = header.has_active ? 1 : 0;
-        if (!header.has_active) first = 1; // Offer the first pending item paused.
-        app.active_transfer = items[0];
-        app.queue_count = header.count - first;
-        for (size_t i = 0; i < app.queue_count; ++i)
-            app.queue[i] = items[first + i];
-        app.download_paused = true;
-        app.download_finished = true;
-        app.download.result = "Download paused";
-        atomic_store(&app.download.received, header.has_active ? header.received : 0);
-        atomic_store(&app.download.total, header.has_active ? header.total : 0);
+        /* DEF-34: only 1 marks a failed row (a byte that was reserved; any
+         * other value reads as a plain item). The active item is the first
+         * one that did not fail, offered paused; failed rows keep their
+         * places in the queue. When every item failed, none is active. */
+        size_t active = header.count;
+        for (size_t i = 0; i < header.count; ++i) {
+            items[i].failed = items[i].failed == 1;
+            if (active == header.count && !items[i].failed) active = i;
+        }
+        bool saved_active = header.has_active && active == 0;
+        app.queue_count = 0;
+        for (size_t i = 0; i < header.count; ++i)
+            if (i != active) app.queue[app.queue_count++] = items[i];
+        if (active < header.count) {
+            app.active_transfer = items[active];
+            app.download_paused = true;
+            app.download_finished = true;
+            app.download.result = "Download paused";
+        }
+        atomic_store(&app.download.received, saved_active ? header.received : 0);
+        atomic_store(&app.download.total, saved_active ? header.total : 0);
         app.queue_focus = true;
     }
     free(items);
@@ -229,7 +239,8 @@ void load_download_queue(void) {
     bool opened = false;
     bool loaded = load_download_queue_path(DOWNLOAD_QUEUE_PATH, &opened) ||
                   load_download_queue_path(DOWNLOAD_QUEUE_BACKUP, NULL);
-    if (loaded) log_info("queue: loaded %zu items, the first paused", app.queue_count + 1);
+    if (loaded && app.download_paused) log_info("queue: loaded %zu items, the first paused", app.queue_count + 1);
+    else if (loaded) log_info("queue: loaded %zu items, all failed", app.queue_count);
     else if (opened) log_error("queue: saved queue not readable");
 }
 

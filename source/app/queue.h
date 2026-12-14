@@ -8,6 +8,14 @@
  * dialog for a request, removing a waiting item, and starting the active
  * transfer on its worker thread, then the next waiting one. */
 void continue_queue(void);
+/* DEF-34: failed rows (DownloadRequest.failed) wait in the queue for A;
+ * continue_queue() passes them by. queue_runnable() counts the other rows;
+ * failed_row_reason() is why a row failed, NULL when not known (after a
+ * restart); retry_failed_row() makes row `index` a plain item, first in the
+ * queue, and starts it when nothing runs or waits paused (true then). */
+size_t queue_runnable(void);
+const char *failed_row_reason(const DownloadRequest *row);
+bool retry_failed_row(size_t index);
 /* The same download: what enqueue_transfer() refuses twice. */
 bool same_transfer(const DownloadRequest *a, const DownloadRequest *b);
 void remove_queued(size_t index);

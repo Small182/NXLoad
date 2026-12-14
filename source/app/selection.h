@@ -28,6 +28,7 @@ void set_downloads_tab(bool queue);
 /* The queue column's focus is on the «Зараз» card, not on a row. */
 bool now_focused(void);
 void set_now_focus(bool focused);
+void queue_row_inserted(size_t index);
 
 bool queue_row_marked(size_t index);
 bool saved_file_marked(size_t index);

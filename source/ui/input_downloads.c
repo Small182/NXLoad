@@ -140,6 +140,12 @@ void input_downloads(u64 buttons) {
         return;
     }
     if ((buttons & HidNpadButton_A) && queue_side) {
+        /* DEF-34: A on a failed row: back to the front, started at once when
+         * the line is free, else next. */
+        if (!now_focused() && app.queue_index < app.queue_count && app.queue[app.queue_index].failed) {
+            if (!retry_failed_row(app.queue_index)) toast_show(TOAST_INFO, tr("Буде наступним у черзі"), NULL, NULL);
+            return;
+        }
         if (downloads_other_sources()) {
             other_source();
             return;
@@ -176,7 +182,7 @@ void input_downloads(u64 buttons) {
     if (buttons & HidNpadButton_ZL) {
         if (queue_side) {
             downloads_undo();
-        } else if (app.queue_count || app.download_busy) {
+        } else if (queue_runnable() || app.download_busy) {
             toast_show(TOAST_INFO, tr("DBI відкриється, коли черга порожня"), NULL, NULL);
         } else {
             offer_installer(app.saved[app.saved_index].file, NULL);
@@ -215,7 +221,7 @@ void input_downloads(u64 buttons) {
          * the unpack choice as before; NSZ and others go to DBI. */
         if (saved_install_start()) return;
         if (saved_archive(selected_file)) start_saved(selected_file, true);
-        else if (!app.download_busy && !app.queue_count) offer_installer(selected_file, "Цей формат встановлює DBI");
+        else if (!app.download_busy && !queue_runnable()) offer_installer(selected_file, "Цей формат встановлює DBI");
         else strcpy(app.notice, "DBI можна відкрити після завершення черги");
     }
 }

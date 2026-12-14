@@ -8,6 +8,7 @@
 #include "language.h"
 #include "storage.h"
 #include "updater.h"
+#include "app/queue.h"
 #include "app/saved.h"
 #include "app/units.h"
 #include "app/selection.h"
@@ -183,7 +184,7 @@ void draw_exit_confirmation(void) {
 const Dialog *installer_dialog(void) {
     static char guide[148];
     static Dialog dialog;
-    bool busy = app.download_busy || app.queue_count;
+    bool busy = app.download_busy || queue_runnable();
     snprintf(guide, sizeof(guide), "%s%s", tr("У DBI відкрий Browse SD Card → "), NXLOAD_DOWNLOAD_RELATIVE);
     dialog = (Dialog){
         .kind = DIALOG_RISKY, .title = "Відкрити встановлювач DBI?",

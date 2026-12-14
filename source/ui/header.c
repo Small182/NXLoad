@@ -8,6 +8,7 @@
 
 #include "language.h"
 #include "app/app.h"
+#include "app/queue.h"
 #include "app/transfer_state.h"
 #include "app/units.h"
 #include "ui/panel.h"
@@ -108,10 +109,17 @@ static void pill_state(Pill *pill) {
     memset(pill, 0, sizeof(*pill));
     pill->share = -1;
     bool now = app.download_busy || app.download_paused;
-    size_t total = (now ? 1 : 0) + app.queue_count;
+    /* DEF-34: failed rows are not downloads to come; with only them left
+     * the header shows none. */
+    size_t total = (now ? 1 : 0) + queue_runnable();
     if (!total) return;
     pill->busy = true;
-    const DownloadRequest *first = now ? &app.active_transfer : &app.queue[0];
+    const DownloadRequest *first = &app.active_transfer;
+    for (size_t i = 0; !now && i < app.queue_count; ++i)
+        if (!app.queue[i].failed) {
+            first = &app.queue[i];
+            break;
+        }
     /* An NXLoad update is never shown as a game download. */
     if (first->app_update) snprintf(pill->name, sizeof(pill->name), "%s", tr("Оновлення NXLoad"));
     else snprintf(pill->name, sizeof(pill->name), "%s", first->game_title[0] ? first->game_title : first->name);

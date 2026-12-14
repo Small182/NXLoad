@@ -7,6 +7,7 @@
 #include "language.h"
 #include "app/auto_retry.h"
 #include "app/file_name.h"
+#include "app/history.h"
 #include "app/pipeline.h"
 #include "app/queue_file.h"
 #include "app/selection.h"
@@ -332,6 +333,23 @@ static bool finished_well(const FichierJob *job) {
     return false;
 }
 
+/* HIST-1: how the transfer that just ended ended, once, in the history
+ * (not a pause, not NXLoad's own update: the caller checks). A download
+ * that went on to unpack or install is one entry with the end result. */
+static void record_history(bool gave_up) {
+    const char *result = app.download.result;
+    HistoryResult how = atomic_load(&app.download.cancelled) || !strcmp(result, "Download cancelled")
+                            ? HISTORY_CANCELLED
+                        : finished_well(&app.download) ? HISTORY_DONE
+                        : gave_up                      ? HISTORY_GAVE_UP
+                                                       : HISTORY_FAILED;
+    uint64_t bytes = app.active_transfer.bytes;
+    if (!bytes) bytes = atomic_load(&app.download.total);
+    if (!bytes && how == HISTORY_DONE) bytes = atomic_load(&app.download.received);
+    if (!history_add(&app.active_transfer, how, result, bytes, time(NULL)))
+        log_error("history: %s not recorded", source_name(&app.active_transfer));
+}
+
 void finish_download(void) {
     if (app.download_busy) keep_local_stage();
     if (app.download_busy && R_SUCCEEDED(waitSingle(waiterForThread(&app.download_thread), 0))) {
@@ -402,6 +420,7 @@ void finish_download(void) {
         const bool failed_row = ended && !offer_dbi && !atomic_load(&app.download.cancelled) &&
                                 strcmp(app.download.result, "Download cancelled") &&
                                 !finished_well(&app.download) && keep_failed_row();
+        if (ended) record_history(gave_up);
         if (!save_download_queue())
             strcpy(app.notice, "Не вдалося зберегти чергу завантажень");
         if (offer_dbi)

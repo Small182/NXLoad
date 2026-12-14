@@ -42,6 +42,7 @@
 #include "ui/header.h"
 #include "ui/layers.h"
 #include "app/favorites.h"
+#include "app/history.h"
 #include "app/queue_file.h"
 #include "app/grid.h"
 #include "app/view.h"
@@ -320,6 +321,7 @@ static void run(Session *s) {
         char journal_folder[PORT_JOURNAL_PATH_SIZE];
         bool journal_settled = port_journal_recover(journal_folder);
         load_download_queue();
+        history_load();
         apply_theme();
         set_english(app.settings.english);
         if (!journal_settled)

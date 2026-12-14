@@ -206,11 +206,11 @@ static bool keep_failed_row(void) {
     return true;
 }
 
-bool retry_failed_row(size_t index) {
-    if (index >= app.queue_count || !app.queue[index].failed) return false;
+/* The failed row goes back to the front, plain, its old reason gone (a new
+ * failure brings its own); the caller starts it or saves the queue. */
+static void rearm_row(size_t index) {
     DownloadRequest row = app.queue[index];
     row.failed = 0;
-    /* Its old reason goes: a new failure brings its own. */
     const uint32_t key = row_key(&row);
     for (size_t i = 0; i < DOWNLOAD_QUEUE_LIMIT; ++i)
         if (failed_reasons[i].key == key) failed_reasons[i].text[0] = 0;
@@ -221,6 +221,11 @@ bool retry_failed_row(size_t index) {
     app.queue[at] = row;
     app.queue_index = at;
     log_info("queue: failed row back, %s", source_name(&row));
+}
+
+bool retry_failed_row(size_t index) {
+    if (index >= app.queue_count || !app.queue[index].failed) return false;
+    rearm_row(index);
     if (!app.download_busy && !app.download_paused) {
         launch_next_transfer();
         return true;
@@ -236,19 +241,35 @@ bool same_transfer(const DownloadRequest *a, const DownloadRequest *b) {
 
 int transfer_queued(const DownloadRequest *request) {
     if ((app.download_busy || app.download_paused) && same_transfer(request, &app.active_transfer)) return 2;
+    /* A failed row does not count: adding its file again re-arms it (enqueue). */
     for (size_t i = 0; i < app.queue_count; ++i)
-        if (same_transfer(request, &app.queue[i])) return 1;
+        if (!app.queue[i].failed && same_transfer(request, &app.queue[i])) return 1;
     return 0;
+}
+
+/* Failed rows still count towards the limit: a full queue with one of them
+ * says how to make room. */
+const char *queue_full_text(void) {
+    for (size_t i = 0; i < app.queue_count; ++i)
+        if (app.queue[i].failed) return "Черга повна. Прибери рядки з помилкою (Y)";
+    return "Черга заповнена";
 }
 
 static const char *enqueue(const DownloadRequest *request, bool jump) {
     if ((app.download_busy || app.download_paused) && same_transfer(request, &app.active_transfer))
         return "Цей файл уже обробляється";
-    for (size_t i = 0; i < app.queue_count; ++i)
-        if (same_transfer(request, &app.queue[i])) return "Цей файл уже в черзі";
-    if (app.queue_count == DOWNLOAD_QUEUE_LIMIT) return "Черга заповнена";
-    app.queue[app.queue_count++] = *request;
-    log_info("queue: added %s, %zu queued", source_name(request), app.queue_count);
+    size_t i = 0;
+    while (i < app.queue_count && !same_transfer(request, &app.queue[i])) ++i;
+    if (i < app.queue_count) {
+        if (!app.queue[i].failed) return "Цей файл уже в черзі";
+        /* The file of a failed row: the row comes back as A on it does
+         * (first, started when the queue is idle). */
+        rearm_row(i);
+    } else {
+        if (app.queue_count == DOWNLOAD_QUEUE_LIMIT) return queue_full_text();
+        app.queue[app.queue_count++] = *request;
+        log_info("queue: added %s, %zu queued", source_name(request), app.queue_count);
+    }
     if (app.download_busy || app.download_paused) {
         if (!save_download_queue()) return "Не вдалося зберегти чергу завантажень";
         return "Додано до черги";

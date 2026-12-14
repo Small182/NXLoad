@@ -23,8 +23,11 @@ void start_active_transfer(void);
 const char *enqueue_transfer(const DownloadRequest *request);
 /* R5b: the same, but the screen stays (adds from the game page). */
 const char *enqueue_transfer_here(const DownloadRequest *request);
-/* 0: not in the queue; 1: waiting; 2: the active transfer (running or paused). */
+/* 0: not in the queue (a failed row counts as not); 1: waiting; 2: the active
+ * transfer (running or paused). */
 int transfer_queued(const DownloadRequest *request);
+/* «Черга заповнена», or how to make room when failed rows fill it. */
+const char *queue_full_text(void);
 void choose_transfer(const DownloadRequest *request);
 
 /* When the transfer's worker ends (split out of main.c in B7): its result (a

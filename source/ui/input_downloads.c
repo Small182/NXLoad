@@ -111,7 +111,7 @@ void downloads_undo(void) {
         snprintf(line, sizeof(line), tr("Повернуто в чергу: %zu"), restored);
         toast_show(TOAST_SUCCESS, line, NULL, NULL);
     } else if (app.queue_count == DOWNLOAD_QUEUE_LIMIT) {
-        toast_show(TOAST_ERROR, tr("Черга заповнена"), NULL, NULL);
+        toast_show(TOAST_ERROR, tr(queue_full_text()), NULL, NULL);
     }
 }
 

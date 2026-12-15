@@ -194,7 +194,7 @@ static const struct {
     {"За запитом \"%s\" нічого немає", "Nothing found for \"%s\""},
     {"За новизною", "By newly added"},
     {"За рейтингом", "By rating"},
-    {"Забагато пакетів в одному архіві", "Too many packages in the archive"},
+    {"Забагато пакетів в одному архіві (понад 256)", "Too many packages in the archive (over 256)"},
     {"Забагато перенаправлень до файлу", "Too many redirects for the file"},
     {"Забагато перенаправлень картки ROMsHQ", "Too many ROMsHQ page redirects"},
     {"Завантаження", "Downloads"},

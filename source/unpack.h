@@ -8,9 +8,12 @@
 bool package_name(const char *name);
 bool archive_name(const char *name);
 bool archive_signature(const char *path);
-#define ARCHIVE_PACKAGE_LIMIT 24
+#define ARCHIVE_PACKAGE_LIMIT 256
+#define UNPACKED_PATH_SIZE 320
 typedef struct {
-    char paths[ARCHIVE_PACKAGE_LIMIT][320];
+    // On the heap, count entries: a worker stack (128 KiB) cannot hold the
+    // limit. unpack_archive sets it on success; unpacked_packages_free().
+    char (*paths)[UNPACKED_PATH_SIZE];
     size_t count;
     bool has_port_files;
     size_t kept; // port files left in place because the user changed them
@@ -24,5 +27,6 @@ void unpack_set_running_nro(const char *path);
 
 const char *unpack_archive(FichierJob *job, const char *path, const char *directory,
                        UnpackedPackages *packages);
+void unpacked_packages_free(UnpackedPackages *packages);
 
 #endif

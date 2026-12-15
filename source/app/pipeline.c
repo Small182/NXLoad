@@ -1,6 +1,7 @@
 #include "pipeline.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -89,12 +90,22 @@ void download_worker(void *arg) {
             if (delete_archive && !archive_delete_failed) port_owner_remove_sidecar(path);
             job->result = archive_delete_failed ? "Розпаковано · не вдалося видалити архів" :
                           delete_archive ? "Архів розпаковано й видалено" : "Архів розпаковано й збережено";
+            unpacked_packages_free(&packages);
             return;
         }
-        InstallFormat formats[ARCHIVE_PACKAGE_LIMIT];
+        // On the heap with the paths: a worker stack (128 KiB) cannot hold the archive limit.
+        InstallFormat *formats = calloc(packages.count, sizeof(*formats));
+        if (!formats) {
+            unpacked_packages_free(&packages);
+            log_error("install: no memory for %zu package formats", packages.count);
+            stage_failed(job, "Бракує пам’яті для встановлення");
+            return;
+        }
         for (size_t i = 0; i < packages.count; ++i) {
             formats[i] = install_format(packages.paths[i]);
             if (formats[i] == INSTALL_UNKNOWN) {
+                free(formats);
+                unpacked_packages_free(&packages);
                 job->result = "Архів розпаковано. Для NSZ і XCZ використовуй DBI.";
                 return;
             }
@@ -105,6 +116,8 @@ void download_worker(void *arg) {
             error = install_package(job, packages.paths[i], formats[i]);
             log_install(error);
             if (error) {
+                free(formats);
+                unpacked_packages_free(&packages);
                 stage_failed(job, error);
                 return;
             }
@@ -119,6 +132,8 @@ void download_worker(void *arg) {
         if (job->delete_rar && !archive_delete_failed) port_owner_remove_sidecar(path);
         port_files_copied = packages.has_port_files;
         port_files_kept = packages.kept != 0;
+        free(formats);
+        unpacked_packages_free(&packages);
     } else if (job->install_after_download || job->local_install) {
         InstallFormat format = install_format(path);
         if (format == INSTALL_UNKNOWN) {

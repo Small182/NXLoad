@@ -680,6 +680,12 @@ static const char *write_port_journal(const PortAssets *assets, const PortLedger
     return "Не вдалося записати журнал встановлення порту";
 }
 
+void unpacked_packages_free(UnpackedPackages *packages) {
+    free(packages->paths);
+    packages->paths = NULL;
+    packages->count = 0;
+}
+
 const char *unpack_archive(FichierJob *job, const char *path, const char *directory,
                        UnpackedPackages *packages) {
     job->tls_detail[0] = 0;
@@ -689,6 +695,7 @@ const char *unpack_archive(FichierJob *job, const char *path, const char *direct
     atomic_store(&job->unpacking, true);
     struct archive *reader = archive_read_new();
     ExtractedFile *outputs = calloc(ARCHIVE_PACKAGE_LIMIT, sizeof(*outputs));
+    char (*paths)[UNPACKED_PATH_SIZE] = NULL;
     PortAssets assets = {0};
     unsigned char *buffer = malloc(COPY_BUFFER);
     const char *error = "Не вдалося підготувати розархіватор";
@@ -767,7 +774,8 @@ const char *unpack_archive(FichierJob *job, const char *path, const char *direct
             continue;
         }
         if (count >= ARCHIVE_PACKAGE_LIMIT) {
-            error = "Забагато пакетів в одному архіві";
+            _Static_assert(ARCHIVE_PACKAGE_LIMIT == 256, "the text names the limit");
+            error = "Забагато пакетів в одному архіві (понад 256)";
             break;
         }
         ExtractedFile *output = &outputs[count];
@@ -793,6 +801,9 @@ const char *unpack_archive(FichierJob *job, const char *path, const char *direct
     if (atomic_load(&job->cancelled)) error = "Розпакування скасовано";
     if (!error && status != ARCHIVE_EOF) error = "Архів пошкоджений, неповний або захищений";
     if (!error && !count) error = "В архіві немає пакета NSP, XCI, NSZ або XCZ";
+    // Before anything is published, so a failure here only rolls back.
+    if (!error && packages && !(paths = calloc(count, sizeof(*paths))))
+        error = "Не вдалося підготувати розархіватор";
     for (size_t i = 0; !error && assets.count && i < count; ++i) {
         const char *ext = strrchr(outputs[i].name, '.');
         if (strcasecmp(ext, ".nsp") && strcasecmp(ext, ".xci"))
@@ -839,12 +850,16 @@ done:
         archive_read_free(reader);
     }
     if (packages && !error) {
+        _Static_assert(sizeof(*paths) == sizeof(outputs->destination), "a destination fits a path");
+        packages->paths = paths;
+        paths = NULL;
         packages->count = count;
         packages->has_port_files = has_port_files;
         packages->kept = kept;
         for (size_t i = 0; i < count; ++i)
             strcpy(packages->paths[i], outputs[i].destination);
     }
+    free(paths);
     bool settled = clean_outputs(assets.files, assets.count, &error, job);
     clean_outputs(outputs, count, &error, job);
     // The journal goes once every file is back (error) or every record and

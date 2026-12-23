@@ -535,6 +535,33 @@ static bool download_anchor(xmlNodePtr node, const char *base, char next[URL_CAP
     return false;
 }
 
+/* Some file hosts respond with an intermediate download page instead of
+ * a Location header. Follow an explicit file-download link, but never an
+ * arbitrary navigation link or browser verification challenge. */
+static bool file_host_download_link(xmlNodePtr node, const char *base,
+                                    char next[URL_CAPACITY]) {
+    for (; node; node = node->next) {
+        if (node_is(node, "a")) {
+            xmlChar *href = xmlGetProp(node, BAD_CAST "href");
+            xmlChar *label = xmlNodeGetContent(node);
+            xmlChar *download = xmlGetProp(node, BAD_CAST "download");
+            bool labeled = label && (strcasestr((char *)label, "download file") ||
+                                     strcasestr((char *)label, "direct download") ||
+                                     strcasestr((char *)label, "start download"));
+            char host[128];
+            bool ok = href && (download || labeled) &&
+                resolve_download_redirect(base, (char *)href, next, host) &&
+                strcmp(next, base);
+            xmlFree(href);
+            xmlFree(label);
+            xmlFree(download);
+            if (ok) return true;
+        }
+        if (file_host_download_link(node->children, base, next)) return true;
+    }
+    return false;
+}
+
 static bool in_download_spoiler(xmlNodePtr node) {
     for (xmlNodePtr parent = node->parent; parent; parent = parent->parent) {
         if (!node_is(parent, "div")) continue;
@@ -1032,35 +1059,31 @@ void fichier_download(FichierJob *job) {
                 else
                     strcpy(job->tls_detail, "Небезпечне або непідтримуване перенаправлення");
             }
-            // Report the real reason instead of treating every non-file
-            // response as an indistinguishable download failure.
-            if (t.challenge || t.status == 403 ||
-                strcasestr(t.html, "cf-turnstile") ||
-                strcasestr(t.html, "just a moment") ||
-                strcasestr(t.html, "h-captcha") ||
-                strcasestr(t.html, "g-recaptcha")) {
-                job->result = "Хостинг вимагає перевірку в браузері";
-            } else if (t.status == 404 || t.status == 410) {
-                job->result = "Файл на хостингу не знайдено";
-            } else if (t.status == 429) {
-                job->result = "Хостинг обмежив частоту запитів (HTTP 429)";
-            } else if (t.status == 401) {
-                job->result = "Хостинг вимагає авторизацію (HTTP 401)";
-            } else if (t.status >= 500) {
-                job->result = "Помилка файлового сервера (HTTP 5xx)";
-            } else if (t.status >= 300 && t.status < 400) {
-                job->result = "Хостинг перенаправив на непідтримувану адресу";
-            } else if (t.status == 200 && t.text) {
-                job->result = "Хостинг повернув сторінку замість файлу";
-            } else {
-                job->result = "Хостинг не повернув файл";
+            if (t.status == 200 && t.text && !t.challenge &&
+                !strcasestr(t.html, "cf-turnstile") &&
+                !strcasestr(t.html, "just a moment") &&
+                !strcasestr(t.html, "h-captcha") &&
+                !strcasestr(t.html, "g-recaptcha")) {
+                htmlDocPtr page = htmlReadMemory(t.html, (int)t.length, url, "UTF-8",
+                    HTML_PARSE_NONET | HTML_PARSE_NOERROR | HTML_PARSE_NOWARNING);
+                bool found = page && file_host_download_link(
+                    xmlDocGetRootElement(page), url, next);
+                if (page) xmlFreeDoc(page);
+                if (found) {
+                    redirect_referer(url, referrer);
+                    const char *from_card = "https://romshq.com/";
+                    const char *www_card = "https://www.romshq.com/";
+                    probe_file_host = strncmp(next, from_card, strlen(from_card)) &&
+                                      strncmp(next, www_card, strlen(www_card));
+                    strcpy(url, next);
+                    continue;
+                }
             }
-            if (!job->tls_detail[0])
-                snprintf(job->tls_detail, sizeof(job->tls_detail),
-                         "HTTP %ld · %s", t.status,
-                         t.text ? "HTML/текст" :
-                         t.binary ? "binary" :
-                         t.attachment ? "attachment" : "тип файлу невідомий");
+            job->result = t.challenge || t.status == 403 ?
+                "Хостинг вимагає перевірку в браузері" :
+                t.status >= 300 && t.status < 400 ?
+                "Хостинг перенаправив на непідтримувану адресу" :
+                "Хостинг не повернув файл";
             goto done;
         }
         const char *error = page_error(&t);

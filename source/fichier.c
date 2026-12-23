@@ -46,6 +46,8 @@ typedef struct {
     bool binary;
     bool allow_file;
     bool retry_parallel;
+    CURLSH *cookies;
+    RangeResponse *probe;
     FILE *file;
     char *write_buffer;
     char partial[256];
@@ -203,6 +205,7 @@ static void read_filename(Transfer *t, const char *value) {
 static size_t on_header(char *data, size_t size, size_t count, void *arg) {
     Transfer *t = arg;
     size_t n = size * count;
+    if (t->probe) range_header(data, size, count, t->probe);
     char line[1024];
     if (n >= sizeof(line)) return n;
     memcpy(line, data, n);
@@ -322,16 +325,18 @@ static bool open_partial(Transfer *t, bool buffered) {
     return true;
 }
 
-static bool parallel_download(Transfer *t, const char *url, const char *referer) {
+static bool parallel_download(Transfer *t, const char *url, const char *referer,
+                              const RangeInfo *verified) {
     FichierJob *job = t->job;
-    const RangeSource source = { url, referer, "romfs:/cacert.pem" };
+    const RangeSource source = { url, referer, "romfs:/cacert.pem", t->cookies };
     RangeInfo info;
     char partial[256];
     partial_path(partial, job->url,
                  job->dlarchive_id ? job->dlarchive_id : job->romshq_id);
     struct stat pending;
     bool had_partial = !stat(partial, &pending) && pending.st_size > 0;
-    if (!range_probe(&source, job, &info)) {
+    if (verified) info = *verified;
+    else if (!range_probe(&source, job, &info)) {
         if (had_partial) {
             job->resume_blocked = true;
             job->result = "Сервер не підтримує відновлення. Y — скасувати.";
@@ -535,6 +540,112 @@ static bool download_anchor(xmlNodePtr node, const char *base, char next[URL_CAP
     return false;
 }
 
+static bool datanodes_page(const char *url) {
+    return same_host(url, "https://datanodes.to/") ||
+           same_host(url, "https://www.datanodes.to/");
+}
+
+static bool delivery_url(const char *url) {
+    return !datanodes_page(url) && !same_host(url, "https://romshq.com/") &&
+           !same_host(url, "https://www.romshq.com/");
+}
+
+// Only use the public fallback attached to the selected download button.
+// A game page can contain several different updates, parts and DLCs.
+static void romshq_fallback(xmlNodePtr node, const char *id, char out[URL_CAPACITY]) {
+    for (; node && !out[0]; node = node->next) {
+        if (node_is(node, "a") && xmlHasProp(node, BAD_CAST "data-romshq-download")) {
+            xmlChar *value = xmlGetProp(node, BAD_CAST "data-video-id");
+            if (value && !strcmp((char *)value, id)) {
+                xmlChar *href = xmlGetProp(node, BAD_CAST "href");
+                if (href && !xmlStrncmp(href, BAD_CAST "https://datanodes.to/",
+                                        sizeof("https://datanodes.to/") - 1))
+                    resolve_host_url(NULL, (char *)href, out, HOST_DATANODES);
+                xmlFree(href);
+            }
+            xmlFree(value);
+        }
+        romshq_fallback(node->children, id, out);
+    }
+}
+
+static bool attr_is(xmlNodePtr node, const char *name, const char *expected) {
+    xmlChar *value = xmlGetProp(node, BAD_CAST name);
+    bool match = value && !xmlStrcasecmp(value, BAD_CAST expected);
+    xmlFree(value);
+    return match;
+}
+
+static xmlNodePtr form_control(xmlNodePtr node, const char *name) {
+    for (; node; node = node->next) {
+        if ((node_is(node, "input") || node_is(node, "button")) &&
+            attr_is(node, "name", name) && !xmlHasProp(node, BAD_CAST "disabled"))
+            return node;
+        xmlNodePtr child = form_control(node->children, name);
+        if (child) return child;
+    }
+    return NULL;
+}
+
+// Only post the normal free-download form back to DataNodes itself. Never
+// submit unrelated login, payment or third-party forms from a host page.
+static bool datanodes_form(CURL *curl, xmlNodePtr node, const char *base,
+                           char next[URL_CAPACITY], xmlBufferPtr data, unsigned *stage) {
+    for (; node; node = node->next) {
+        if (!node_is(node, "form")) {
+            if (datanodes_form(curl, node->children, base, next, data, stage)) return true;
+            continue;
+        }
+        if (!attr_is(node, "method", "post")) continue;
+        xmlNodePtr op = form_control(node->children, "op");
+        xmlNodePtr id = form_control(node->children, "id");
+        if (!op || !id || !attr_is(op, "type", "hidden") || !attr_is(id, "type", "hidden") ||
+            form_control(node->children, "password") || form_control(node->children, "captcha"))
+            continue;
+        unsigned step = attr_is(op, "value", "download1") ? 1 :
+                        attr_is(op, "value", "download2") ? 2 : 0;
+        if (step <= *stage) continue;
+        xmlChar *action = xmlGetProp(node, BAD_CAST "action");
+        bool ok = resolve_host_url(base, action && *action ? (char *)action : base,
+                                   next, HOST_DATANODES) && same_host(base, next);
+        xmlFree(action);
+        if (!ok) continue;
+        const char *path = strchr(next + 8, '/');
+        if (strcmp(next, base) && (!path || strcmp(path, "/download"))) continue;
+        xmlBufferEmpty(data);
+        if (!append_fields(curl, node->children, data)) return false;
+        xmlNodePtr submit = form_control(node->children, "method_free");
+        if (submit && !attr_is(submit, "type", "hidden")) {
+            xmlChar *value = xmlGetProp(submit, BAD_CAST "value");
+            char *escaped = curl_easy_escape(curl, value ? (char *)value : "", 0);
+            ok = escaped && !xmlBufferCat(data, BAD_CAST "&method_free=") &&
+                 !xmlBufferCat(data, BAD_CAST escaped);
+            curl_free(escaped);
+            xmlFree(value);
+        }
+        if (!ok || xmlBufferLength(data) > 16384) return false;
+        *stage = step;
+        return true;
+    }
+    return false;
+}
+
+static bool host_json_link(const Transfer *t, const char *base, char next[URL_CAPACITY]) {
+    const char *end = t->html + t->length;
+    const char *start = whitespace(t->html, end);
+    if (start == end || *start != '{') return false;
+    Json reply = {start, value_end(start, end, 0)};
+    if (!reply.end || whitespace(reply.end, end) != end) return false;
+    Json status = field(reply, "status");
+    if (!literal(field(reply, "success"), "true") && !literal(status, "\"ok\"")) return false;
+    Json link = field(reply, "download_url");
+    if (!link.begin) link = field(reply, "url");
+    char target[URL_CAPACITY], host[128];
+    return link.begin && read_json_string(&link.begin, target, sizeof(target)) &&
+           link.begin == link.end && resolve_download_redirect(base, target, next, host) &&
+           strcmp(base, next);
+}
+
 /* Some file hosts respond with an intermediate download page instead of
  * a Location header. Follow an explicit file-download link, but never an
  * arbitrary navigation link or browser verification challenge. */
@@ -549,9 +660,14 @@ static bool file_host_download_link(xmlNodePtr node, const char *base,
                                      strcasestr((char *)label, "direct download") ||
                                      strcasestr((char *)label, "start download"));
             char host[128];
-            bool ok = href && (download || labeled) &&
+            const char *text = label ? (char *)label : "";
+            text += strspn(text, " \n\r\t");
+            bool plain = strlen(text) >= 8 && !strncasecmp(text, "download", 8) &&
+                         !text[8 + strspn(text + 8, " \n\r\t")];
+            bool ok = href && href[0] != '#' && (download || labeled || plain) &&
                 resolve_download_redirect(base, (char *)href, next, host) &&
-                strcmp(next, base);
+                strcmp(next, base) && (download || labeled || same_host(base, next) ||
+                    in_domain(host, "datanodes.to"));
             xmlFree(href);
             xmlFree(label);
             xmlFree(download);
@@ -796,7 +912,8 @@ static bool fetch_romshq_card(CURL *curl, Transfer *t, char page[URL_CAPACITY]) 
     return false;
 }
 
-static bool resolve_romshq(CURL *curl, Transfer *t, char out[URL_CAPACITY]) {
+static bool resolve_romshq(CURL *curl, Transfer *t, char out[URL_CAPACITY],
+                           char fallback[URL_CAPACITY]) {
     FichierJob *job = t->job;
     const char *id = job->romshq_id;
     char page[URL_CAPACITY], api[160], origin[64];
@@ -818,6 +935,7 @@ static bool resolve_romshq(CURL *curl, Transfer *t, char out[URL_CAPACITY]) {
         HTML_PARSE_NONET | HTML_PARSE_NOERROR | HTML_PARSE_NOWARNING);
     if (doc) {
         csrf_token(xmlDocGetRootElement(doc), token);
+        romshq_fallback(xmlDocGetRootElement(doc), id, fallback);
         xmlFreeDoc(doc);
     }
     snprintf(csrf, sizeof(csrf), "X-CSRF-TOKEN: %s", token);
@@ -884,6 +1002,7 @@ void fichier_download(FichierJob *job) {
     xmlBufferPtr data = xmlBufferCreate();
     Transfer t = { .job = job, .html = calloc(HTML_CAPACITY + 1, 1) };
     char url[URL_CAPACITY], next[URL_CAPACITY], referrer[URL_CAPACITY] = {0};
+    char fallback[URL_CAPACITY] = {0};
     bool posting = false;
     unsigned forms = 0;
     if (!curl || !data || !t.html) goto done;
@@ -899,6 +1018,13 @@ void fichier_download(FichierJob *job) {
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(curl, CURLOPT_USERAGENT, "NXLoad/1.0.5");
     curl_easy_setopt(curl, CURLOPT_CAINFO, "romfs:/cacert.pem");
+    // All easy handles for this job run on the same network thread. Let curl
+    // apply cookie domain, path and expiry rules to probes and range workers.
+    if (job->romshq || job->datanodes) {
+        t.cookies = curl_share_init();
+        if (!t.cookies || curl_share_setopt(t.cookies, CURLSHOPT_SHARE, CURL_LOCK_DATA_COOKIE) ||
+            curl_easy_setopt(curl, CURLOPT_SHARE, t.cookies)) goto done;
+    }
     curl_easy_setopt(curl, CURLOPT_COOKIEFILE, "");
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, on_body);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &t);
@@ -912,11 +1038,16 @@ void fichier_download(FichierJob *job) {
         if (!resolve_dlarchive(curl, &t, url)) goto done;
         strcpy(referrer, DLARCHIVE_ORIGIN "/");
         t.name[0] = 0;
-        if (parallel_download(&t, url, referrer)) goto done;
+        if (parallel_download(&t, url, referrer, NULL)) goto done;
     } else if (job->romshq) {
         if (job->romshq_id) {
-            if (!resolve_romshq(curl, &t, url)) goto done;
-            snprintf(referrer, sizeof(referrer), "%s", job->url);
+            if (!resolve_romshq(curl, &t, url, fallback)) goto done;
+            if (datanodes_page(url)) {
+                fallback[0] = 0;
+                redirect_referer(job->url, referrer);
+            } else {
+                snprintf(referrer, sizeof(referrer), "%s", job->url);
+            }
         } else if (!resolve_romshq_url(NULL, job->url, "/d/", url)) {
             job->result = "Потрібне підписане посилання ROMsHQ /d/";
             goto done;
@@ -946,11 +1077,12 @@ void fichier_download(FichierJob *job) {
 
     bool probe_file_host = false;
     for (unsigned hop = 0; hop < 10 && !atomic_load(&job->cancelled); ++hop) {
-        if (probe_file_host) {
-            probe_file_host = false;
-            t.name[0] = 0;
-            if (parallel_download(&t, url, referrer) || atomic_load(&job->cancelled)) goto done;
-        }
+        // A CDN may ignore Range and return the entire file on a one-use
+        // URL. Keep that 200 body, cookies and redirects on the original GET.
+        RangeResponse probe = {0};
+        t.probe = probe_file_host && !posting ? &probe : NULL;
+        probe_file_host = false;
+        curl_easy_setopt(curl, CURLOPT_RANGE, t.probe ? "0-0" : NULL);
         curl_easy_setopt(curl, CURLOPT_URL, url);
         curl_easy_setopt(curl, CURLOPT_REFERER, referrer[0] ? referrer : NULL);
         if (posting) {
@@ -959,11 +1091,30 @@ void fichier_download(FichierJob *job) {
         } else {
             curl_easy_setopt(curl, CURLOPT_HTTPGET, 1L);
         }
+        struct curl_slist *origin = NULL;
+        if (posting && (job->romshq || job->datanodes)) {
+            origin = curl_slist_append(NULL, same_host(url, "https://www.datanodes.to/") ?
+                "Origin: https://www.datanodes.to" : "Origin: https://datanodes.to");
+            if (!origin) goto done;
+            curl_easy_setopt(curl, CURLOPT_HTTPHEADER, origin);
+        }
         CURLcode code = curl_easy_perform(curl);
+        if (origin) {
+            curl_easy_setopt(curl, CURLOPT_HTTPHEADER, NULL);
+            curl_slist_free_all(origin);
+        }
         curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &job->http);
+        if (t.probe && code == CURLE_OK && !t.challenge &&
+            (t.status == 206 || t.status == 400 || t.status == 416)) {
+            RangeInfo info = {0};
+            if (t.status == 206 && range_probe_result(&probe, t.length, &info) &&
+                parallel_download(&t, url, referrer, &info)) goto done;
+            // Small file, unsupported range or failed parallel start. Use GET once.
+            continue;
+        }
         if (t.retry_parallel) {
             t.retry_parallel = false;
-            if (parallel_download(&t, url, referrer) || atomic_load(&job->cancelled))
+            if (parallel_download(&t, url, referrer, NULL) || atomic_load(&job->cancelled))
                 goto done;
             job->resume_blocked = true;
             job->result = "Сервер не підтримує відновлення. Y — скасувати.";
@@ -1038,15 +1189,61 @@ void fichier_download(FichierJob *job) {
             char *location = NULL;
             char destination_host[128] = {0};
             curl_easy_getinfo(curl, CURLINFO_REDIRECT_URL, &location);
-            if (t.status >= 300 && t.status < 400 && location &&
-                resolve_download_redirect(url, location, next, destination_host) &&
-                strcmp(next, url)) {
-                // Do not leak an expiring signed URL in the Referer header.
-                redirect_referer(url, referrer);
-                const char *from_card = "https://romshq.com/";
-                const char *www_card = "https://www.romshq.com/";
-                probe_file_host = strncmp(next, from_card, strlen(from_card)) &&
-                                  strncmp(next, www_card, strlen(www_card));
+            bool verification = t.challenge || strcasestr(t.html, "cf-turnstile") ||
+                strcasestr(t.html, "challenges.cloudflare.com/turnstile") ||
+                strcasestr(t.html, "just a moment") || strcasestr(t.html, "h-captcha") ||
+                strcasestr(t.html, "g-recaptcha");
+            bool redirect = t.status >= 300 && t.status < 400;
+            bool post_next = false, found = false;
+            if (redirect && location && !verification &&
+                resolve_download_redirect(url, location, next, destination_host)) {
+                post_next = posting && (t.status == 307 || t.status == 308);
+                found = post_next ? same_host(url, next) && strcmp(url, next) :
+                                    posting || strcmp(url, next);
+            } else if (t.status == 200 && t.text && !verification) {
+                bool datanodes = datanodes_page(url);
+                if (!delivery_url(url))
+                    found = host_json_link(&t, url, next);
+                // A redirect back to the game card must not select the first
+                // Download button (it could be a different part or update).
+                const char *path = strchr(url + 8, '/');
+                bool card = !delivery_url(url) && path && !strncmp(path, "/game/", 6);
+                if (!found && !card && *whitespace(t.html, t.html + t.length) == '<') {
+                    htmlDocPtr page = htmlReadMemory(t.html, (int)t.length, url, "UTF-8",
+                        HTML_PARSE_NONET | HTML_PARSE_NOERROR | HTML_PARSE_NOWARNING);
+                    xmlNodePtr root = page ? xmlDocGetRootElement(page) : NULL;
+                    post_next = datanodes && datanodes_form(curl, root, url, next, data, &forms);
+                    found = post_next || file_host_download_link(root, url, next);
+                    if (page) xmlFreeDoc(page);
+                    if (post_next) {
+                        unsigned delay = wait_seconds(t.html);
+                        if (delay > 120) {
+                            job->result = "Хостинг не повернув файл";
+                            goto done;
+                        }
+                        if (delay < 5) delay = 5;
+                        while (delay && !atomic_load(&job->cancelled)) {
+                            atomic_store(&job->waiting, delay--);
+                            sleep(1);
+                        }
+                        atomic_store(&job->waiting, 0);
+                    }
+                }
+            }
+            if (!found && fallback[0] && !verification && !redirect &&
+                (t.status == 200 || t.status == 404 || t.status == 410 || t.status >= 500)) {
+                strcpy(next, fallback);
+                fallback[0] = 0;
+                found = true;
+            }
+            if (found) {
+                if (datanodes_page(next)) fallback[0] = 0;
+                if (datanodes_page(url) && same_host(url, next) && !strchr(url, '?'))
+                    strcpy(referrer, url);
+                else
+                    redirect_referer(url, referrer);
+                posting = post_next;
+                probe_file_host = !posting && delivery_url(next);
                 strcpy(url, next);
                 job->result = "Забагато перенаправлень до файлу";
                 continue;
@@ -1059,27 +1256,7 @@ void fichier_download(FichierJob *job) {
                 else
                     strcpy(job->tls_detail, "Небезпечне або непідтримуване перенаправлення");
             }
-            if (t.status == 200 && t.text && !t.challenge &&
-                !strcasestr(t.html, "cf-turnstile") &&
-                !strcasestr(t.html, "just a moment") &&
-                !strcasestr(t.html, "h-captcha") &&
-                !strcasestr(t.html, "g-recaptcha")) {
-                htmlDocPtr page = htmlReadMemory(t.html, (int)t.length, url, "UTF-8",
-                    HTML_PARSE_NONET | HTML_PARSE_NOERROR | HTML_PARSE_NOWARNING);
-                bool found = page && file_host_download_link(
-                    xmlDocGetRootElement(page), url, next);
-                if (page) xmlFreeDoc(page);
-                if (found) {
-                    redirect_referer(url, referrer);
-                    const char *from_card = "https://romshq.com/";
-                    const char *www_card = "https://www.romshq.com/";
-                    probe_file_host = strncmp(next, from_card, strlen(from_card)) &&
-                                      strncmp(next, www_card, strlen(www_card));
-                    strcpy(url, next);
-                    continue;
-                }
-            }
-            job->result = t.challenge || t.status == 403 ?
+            job->result = verification || t.status == 403 ?
                 "Хостинг вимагає перевірку в браузері" :
                 t.status >= 300 && t.status < 400 ?
                 "Хостинг перенаправив на непідтримувану адресу" :
@@ -1148,6 +1325,7 @@ done:
     if (atomic_load(&job->cancelled)) job->result =
         atomic_load(&job->pause_requested) ? "Download paused" : "Download cancelled";
     curl_easy_cleanup(curl);
+    if (t.cookies) curl_share_cleanup(t.cookies);
     xmlBufferFree(data);
     free(t.html);
 }

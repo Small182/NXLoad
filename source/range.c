@@ -126,14 +126,6 @@ typedef struct {
 } RangeWriter;
 
 typedef struct {
-    long status;
-    uint64_t first, last, total;
-    bool valid_range, encoded, has_etag, textual;
-    char etag[sizeof(((RangeInfo *)0)->etag)];
-    char disposition[sizeof(((RangeInfo *)0)->disposition)];
-} RangeResponse;
-
-typedef struct {
     CURL *curl;
     bool active, write_failed;
     RangeWriter *writer;
@@ -147,7 +139,7 @@ typedef struct {
     size_t buffered;
 } RangePart;
 
-static size_t range_header(char *data, size_t size, size_t count, void *ptr) {
+size_t range_header(char *data, size_t size, size_t count, void *ptr) {
     RangeResponse *response = ptr;
     size_t n = size * count;
     char line[512];
@@ -208,6 +200,10 @@ static int range_progress(void *arg, curl_off_t total, curl_off_t now, curl_off_
 }
 
 static void configure(CURL *curl, const RangeSource *source, FichierJob *job, RangeResponse *response) {
+    if (source->cookies) {
+        curl_easy_setopt(curl, CURLOPT_SHARE, source->cookies);
+        curl_easy_setopt(curl, CURLOPT_COOKIEFILE, "");
+    }
     curl_easy_setopt(curl, CURLOPT_URL, source->url);
     curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "https");
     curl_easy_setopt(curl, CURLOPT_HTTP_VERSION, (long)CURL_HTTP_VERSION_1_1);
@@ -253,13 +249,16 @@ bool range_probe(const RangeSource *source, FichierJob *job, RangeInfo *info) {
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &probe);
     CURLcode code = curl_easy_perform(curl);
     curl_easy_cleanup(curl);
-    info->status = probe.response.status;
-    // Some download CDNs support byte ranges but omit ETag.
-    if (code != CURLE_OK || probe.count != 1 ||
-        probe.response.total < MIN_PARALLEL_SIZE) return false;
-    info->length = probe.response.total;
-    strcpy(info->etag, probe.response.etag);
-    strcpy(info->disposition, probe.response.disposition);
+    return range_probe_result(&probe.response, code == CURLE_OK ? probe.count : 0, info);
+}
+
+bool range_probe_result(const RangeResponse *response, size_t count, RangeInfo *info) {
+    info->status = response->status;
+    if (count != 1 || !has_range(response, 0, 0) ||
+        response->total < MIN_PARALLEL_SIZE) return false;
+    info->length = response->total;
+    strcpy(info->etag, response->etag);
+    strcpy(info->disposition, response->disposition);
     return true;
 }
 
